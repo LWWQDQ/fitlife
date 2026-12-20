@@ -14,7 +14,7 @@ if (!browserPath) throw new Error("No Chromium browser found.");
 const port = 9330 + Math.floor(Math.random() * 200);
 const profileDir = join(tmpdir(), `fitlife-browser-check-${Date.now()}`);
 const artifactsDir = resolve("artifacts");
-const baseUrl = "http://localhost:4173";
+const baseUrl = process.env.FITLIFE_URL || "http://localhost:4173";
 await mkdir(artifactsDir, { recursive: true });
 
 const browserProcess = spawn(
