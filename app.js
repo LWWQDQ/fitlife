@@ -1,5 +1,5 @@
 const STORAGE_KEY = "fitlife-data-v1";
-const APP_VERSION = 2;
+const APP_VERSION = 3;
 const BACKUP_DB_NAME = "fitlife-local-backups";
 const BACKUP_STORE_NAME = "snapshots";
 const MAX_DAILY_BACKUPS = 14;
@@ -20,18 +20,62 @@ const WORKOUT_TYPES = {
   other: { label: "其他", icon: "flame" }
 };
 
+const FOOD_DATABASE = [
+  { name: "鸡胸肉糙米饭", aliases: ["鸡肉糙米饭"], calories: 135, protein: 13.4, carbs: 14.3, fat: 2.9, defaultGrams: 350 },
+  { name: "燕麦牛奶碗", aliases: ["牛奶燕麦"], calories: 105, protein: 5.2, carbs: 16.5, fat: 2.3, defaultGrams: 350 },
+  { name: "希腊酸奶水果杯", aliases: ["酸奶水果杯"], calories: 70, protein: 5.5, carbs: 9, fat: 1.3, defaultGrams: 300 },
+  { name: "清蒸鱼配时蔬", aliases: ["鱼配蔬菜", "清蒸鱼"], calories: 85, protein: 8.3, carbs: 5.2, fat: 3.3, defaultGrams: 460 },
+  { name: "鸡胸肉", aliases: ["鸡胸", "鸡脯肉"], calories: 165, protein: 31, carbs: 0, fat: 3.6, defaultGrams: 150 },
+  { name: "糙米饭", aliases: ["糙米"], calories: 112, protein: 2.6, carbs: 23, fat: 0.9, defaultGrams: 180 },
+  { name: "白米饭", aliases: ["米饭", "大米饭"], calories: 116, protein: 2.6, carbs: 25.9, fat: 0.3, defaultGrams: 180 },
+  { name: "鸡蛋", aliases: ["水煮蛋", "煎蛋", "蛋"], calories: 143, protein: 12.6, carbs: 0.7, fat: 9.5, defaultGrams: 55 },
+  { name: "燕麦", aliases: ["燕麦片"], calories: 379, protein: 13.2, carbs: 67.7, fat: 6.5, defaultGrams: 50 },
+  { name: "牛奶", aliases: ["纯牛奶", "鲜奶"], calories: 54, protein: 3, carbs: 4.8, fat: 3.2, defaultGrams: 250 },
+  { name: "希腊酸奶", aliases: ["无糖希腊酸奶"], calories: 97, protein: 9, carbs: 4, fat: 5, defaultGrams: 150 },
+  { name: "酸奶", aliases: ["无糖酸奶"], calories: 63, protein: 5.3, carbs: 7, fat: 1.5, defaultGrams: 150 },
+  { name: "瘦牛肉", aliases: ["牛肉"], calories: 180, protein: 26, carbs: 0, fat: 8, defaultGrams: 150 },
+  { name: "三文鱼", aliases: ["鲑鱼"], calories: 208, protein: 20, carbs: 0, fat: 13, defaultGrams: 150 },
+  { name: "虾仁", aliases: ["虾", "大虾"], calories: 99, protein: 24, carbs: 0.2, fat: 0.3, defaultGrams: 120 },
+  { name: "豆腐", aliases: ["北豆腐", "嫩豆腐"], calories: 84, protein: 8.1, carbs: 3.4, fat: 4.8, defaultGrams: 150 },
+  { name: "红薯", aliases: ["地瓜"], calories: 86, protein: 1.6, carbs: 20.1, fat: 0.1, defaultGrams: 180 },
+  { name: "土豆", aliases: ["马铃薯"], calories: 77, protein: 2, carbs: 17, fat: 0.1, defaultGrams: 180 },
+  { name: "西兰花", aliases: ["花椰菜"], calories: 34, protein: 2.8, carbs: 6.6, fat: 0.4, defaultGrams: 150 },
+  { name: "苹果", aliases: [], calories: 52, protein: 0.3, carbs: 13.8, fat: 0.2, defaultGrams: 180 },
+  { name: "香蕉", aliases: [], calories: 89, protein: 1.1, carbs: 22.8, fat: 0.3, defaultGrams: 120 },
+  { name: "全麦面包", aliases: ["全麦吐司"], calories: 247, protein: 13, carbs: 41, fat: 4.2, defaultGrams: 70 },
+  { name: "牛油果", aliases: ["鳄梨"], calories: 160, protein: 2, carbs: 8.5, fat: 14.7, defaultGrams: 100 },
+  { name: "杏仁", aliases: ["坚果"], calories: 579, protein: 21, carbs: 22, fat: 50, defaultGrams: 25 },
+  { name: "熟面条", aliases: ["面条", "挂面"], calories: 138, protein: 4.5, carbs: 25, fat: 2.1, defaultGrams: 200 }
+];
+
 const FOOD_PRESETS = [
-  { title: "鸡胸肉糙米饭", calories: 465, protein: 46, carbs: 49, fat: 10, type: "lunch", time: "12:20" },
-  { title: "燕麦牛奶碗", calories: 365, protein: 18, carbs: 57, fat: 8, type: "breakfast", time: "08:10" },
-  { title: "希腊酸奶水果杯", calories: 215, protein: 17, carbs: 28, fat: 4, type: "snack", time: "16:00" },
-  { title: "清蒸鱼配时蔬", calories: 390, protein: 38, carbs: 24, fat: 15, type: "dinner", time: "19:00" }
+  { title: "鸡胸肉糙米饭", grams: 350, type: "lunch", time: "12:20" },
+  { title: "燕麦牛奶碗", grams: 350, type: "breakfast", time: "08:10" },
+  { title: "希腊酸奶水果杯", grams: 300, type: "snack", time: "16:00" },
+  { title: "清蒸鱼配时蔬", grams: 460, type: "dinner", time: "19:00" }
 ];
 
 const WORKOUT_PRESETS = [
-  { title: "全身力量训练", type: "strength", duration: 50, calories: 310, note: "深蹲、卧推、划船各 4 组" },
-  { title: "轻松慢跑", type: "run", duration: 35, calories: 280, note: "保持轻松配速" },
-  { title: "下班快走", type: "cardio", duration: 30, calories: 150, note: "" },
-  { title: "舒展拉伸", type: "yoga", duration: 20, calories: 75, note: "肩颈、髋部与腿后侧" }
+  {
+    title: "全身力量训练",
+    type: "strength",
+    duration: 50,
+    note: "",
+    exercises: [
+      { name: "深蹲", weight: "", sets: 3, reps: 10 },
+      { name: "卧推", weight: "", sets: 3, reps: 10 },
+      { name: "杠铃划船", weight: "", sets: 3, reps: 10 }
+    ]
+  },
+  { title: "轻松慢跑", type: "run", duration: 35, note: "保持轻松配速", exercises: [] },
+  { title: "下班快走", type: "cardio", duration: 30, note: "", exercises: [] },
+  {
+    title: "舒展拉伸",
+    type: "yoga",
+    duration: 20,
+    note: "肩颈、髋部与腿后侧",
+    exercises: [{ name: "全身拉伸", weight: "", sets: 3, reps: 10 }]
+  }
 ];
 
 const ACTIVITY_LEVELS = {
@@ -216,6 +260,7 @@ function defaultState() {
       height: 170,
       activityLevel: "light",
       goalMode: "recomp",
+      autoUpdateGoals: true,
       calorieGoal: 2100,
       proteinGoal: 120,
       carbGoal: 245,
@@ -253,17 +298,39 @@ function normalizeState(raw) {
   const fallback = defaultState();
   if (!raw || typeof raw !== "object") return fallback;
   const migrated = migrateState(raw);
-
-  return {
+  const normalized = {
     version: APP_VERSION,
     onboarded: Boolean(migrated.onboarded),
     meta: { ...fallback.meta, ...(migrated.meta || {}) },
     profile: { ...fallback.profile, ...(migrated.profile || {}) },
-    meals: Array.isArray(migrated.meals) ? migrated.meals : [],
-    workouts: Array.isArray(migrated.workouts) ? migrated.workouts : [],
+    meals: Array.isArray(migrated.meals) ? migrated.meals.map((meal) => ({ ...meal })) : [],
+    workouts: Array.isArray(migrated.workouts)
+      ? migrated.workouts.map((workout) => ({
+          ...workout,
+          exercises: Array.isArray(workout.exercises) ? workout.exercises : []
+        }))
+      : [],
     weights: Array.isArray(migrated.weights) ? migrated.weights : [],
     water: migrated.water && typeof migrated.water === "object" ? migrated.water : {}
   };
+
+  if (normalized.profile.autoUpdateGoals !== false && normalized.weights.length) {
+    const latestWeight = [...normalized.weights].sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+    const recommendations = calculateRecommendations({
+      sex: normalized.profile.sex,
+      age: normalized.profile.age,
+      height: normalized.profile.height,
+      weight: numberValue(latestWeight?.weight, 65),
+      activityLevel: normalized.profile.activityLevel,
+      goalMode: normalized.profile.goalMode
+    });
+    normalized.profile.calorieGoal = recommendations.calorieTarget;
+    normalized.profile.proteinGoal = recommendations.protein;
+    normalized.profile.carbGoal = recommendations.carb;
+    normalized.profile.fatGoal = recommendations.fat;
+  }
+
+  return normalized;
 }
 
 let backupDbPromise = null;
@@ -622,7 +689,79 @@ function calculateRecommendations({
   };
 }
 
-function recommendationMarkup(result, { estimatedWeight = false } = {}) {
+function normalizeFoodText(value = "") {
+  return String(value).toLowerCase().replace(/[\s\-_/\\（）()]/g, "");
+}
+
+function findFoodEstimate(name) {
+  const normalizedName = normalizeFoodText(name);
+  if (!normalizedName) return null;
+  const candidates = FOOD_DATABASE.flatMap((food) =>
+    [food.name, ...(food.aliases || [])].map((term) => ({
+      food,
+      term: normalizeFoodText(term)
+    }))
+  ).sort((a, b) => b.term.length - a.term.length);
+  return candidates.find(({ term }) => normalizedName.includes(term))?.food || null;
+}
+
+function estimateFoodNutrition(name, grams) {
+  const food = findFoodEstimate(name);
+  const safeGrams = clamp(numberValue(grams), 0, 5000);
+  if (!food || !safeGrams) return null;
+  const ratio = safeGrams / 100;
+  return {
+    food,
+    grams: safeGrams,
+    calories: Math.round(food.calories * ratio),
+    protein: Math.round(food.protein * ratio * 10) / 10,
+    carbs: Math.round(food.carbs * ratio * 10) / 10,
+    fat: Math.round(food.fat * ratio * 10) / 10
+  };
+}
+
+const WORKOUT_METS = {
+  strength: 4.8,
+  cardio: 6,
+  run: 8.3,
+  cycle: 7,
+  yoga: 3,
+  other: 4.5
+};
+
+function estimateWorkoutCalories({ type = "other", duration = 0, exercises = [], bodyWeight = 65 }) {
+  const minutes = clamp(numberValue(duration), 0, 600);
+  const weight = clamp(numberValue(bodyWeight, 65), 30, 350);
+  const rows = Array.isArray(exercises) ? exercises : [];
+  const setCount = rows.reduce((total, exercise) => total + Math.max(numberValue(exercise.sets), 0), 0);
+  const volume = rows.reduce(
+    (total, exercise) =>
+      total +
+      Math.max(numberValue(exercise.weight), 0) *
+        Math.max(numberValue(exercise.reps), 0) *
+        Math.max(numberValue(exercise.sets), 0),
+    0
+  );
+  let met = WORKOUT_METS[type] || WORKOUT_METS.other;
+
+  if (type === "strength" && rows.length) {
+    const volumePerKg = volume / weight;
+    met += clamp((volumePerKg / 80) * 0.9, 0, 1.8);
+    met += clamp((setCount - 6) * 0.025, 0, 0.25);
+  } else if ((type === "run" || type === "cycle" || type === "cardio") && rows.length) {
+    met += clamp(rows.length * 0.08, 0, 0.35);
+  }
+
+  const calories = (met * 3.5 * weight * minutes) / 200;
+  return {
+    calories: Math.max(0, roundTo(calories, 5)),
+    met: Math.round(met * 100) / 100,
+    volume: Math.round(volume),
+    setCount
+  };
+}
+
+function recommendationMarkup(result, { estimatedWeight = false, autoSync = false } = {}) {
   const mode = GOAL_PRESETS[result.goalMode] || GOAL_PRESETS.recomp;
   const energyBalance =
     result.deficit > 0
@@ -655,7 +794,7 @@ function recommendationMarkup(result, { estimatedWeight = false } = {}) {
         <span><b>脂肪</b> ${result.fat} g</span>
       </div>
       <p class="rec-note">${escapeHTML(mode.note)}</p>
-      <p class="rec-source">按 Mifflin-St Jeor 公式估算：${sexLabel}，${result.age} 岁，${result.height} cm，${result.weight.toFixed(1)} kg。${estimatedWeight ? "当前没有体重记录，暂按 65 kg 估算。" : ""}${result.minimumApplied ? " 已应用最低摄入保护，实际缺口可能小于目标比例。" : ""}</p>
+      <p class="rec-source">按 Mifflin-St Jeor 公式估算：${sexLabel}，${result.age} 岁，${result.height} cm，${result.weight.toFixed(1)} kg。${autoSync ? " 已开启自动同步，下面的每日目标会跟随计算结果。" : " 当前使用手动目标。"}${estimatedWeight ? " 当前没有体重记录，暂按 65 kg 估算。" : ""}${result.minimumApplied ? " 已应用最低摄入保护，实际缺口可能小于目标比例。" : ""}</p>
     </div>
   `;
 }
@@ -683,23 +822,38 @@ function updateRecommendationPreview(form) {
   const preview = form.querySelector("[data-recommendation-preview]");
   if (!preview) return null;
   const inputs = readRecommendationInputs(form);
+  const autoSync =
+    form.getAttribute("id") === "profile-form" && form.elements.autoUpdateGoals
+      ? form.elements.autoUpdateGoals.checked
+      : true;
   if (!inputs.weight || !inputs.height || !inputs.age) {
     preview.innerHTML = '<div class="recommendation-box recommendation-empty">填写身高、体重和年龄后，这里会显示推荐摄入量。</div>';
     return null;
   }
   const result = calculateRecommendations(inputs);
-  preview.innerHTML = recommendationMarkup(result, { estimatedWeight: inputs.estimatedWeight });
+  preview.innerHTML = recommendationMarkup(result, {
+    estimatedWeight: inputs.estimatedWeight,
+    autoSync
+  });
+  if (form.getAttribute("id") === "profile-form" && autoSync) {
+    fillGoalFieldsFromRecommendation(form, result);
+  }
   return result;
+}
+
+function fillGoalFieldsFromRecommendation(form, result) {
+  if (!form?.elements.calorieGoal || !result) return;
+  form.elements.calorieGoal.value = result.calorieTarget;
+  form.elements.proteinGoal.value = result.protein;
+  form.elements.carbGoal.value = result.carb;
+  form.elements.fatGoal.value = result.fat;
 }
 
 function applyRecommendationToForm(form) {
   if (!form) return;
   const result = updateRecommendationPreview(form);
   if (!result) return;
-  form.elements.calorieGoal.value = result.calorieTarget;
-  form.elements.proteinGoal.value = result.protein;
-  form.elements.carbGoal.value = result.carb;
-  form.elements.fatGoal.value = result.fat;
+  fillGoalFieldsFromRecommendation(form, result);
   showToast("已按当前身体数据填入推荐摄入量");
 }
 
@@ -1165,7 +1319,7 @@ function renderFoodRow(item) {
       <span class="food-index"></span>
       <div class="food-copy">
         <div class="food-name">${escapeHTML(item.title)}</div>
-        <div class="food-meta">${escapeHTML(item.time || "未记时间")} · 蛋白质 ${Math.round(numberValue(item.protein))}g</div>
+        <div class="food-meta">${numberValue(item.grams) > 0 ? `${Math.round(numberValue(item.grams))}g · ` : ""}${escapeHTML(item.time || "未记时间")} · 蛋白质 ${Math.round(numberValue(item.protein))}g</div>
       </div>
       <div class="food-nutrients">
         <span>碳水 <b>${Math.round(numberValue(item.carbs))}g</b></span>
@@ -1274,6 +1428,7 @@ function renderDiet() {
 
 function renderWorkoutItem(item) {
   const type = WORKOUT_TYPES[item.type] || WORKOUT_TYPES.other;
+  const exercises = Array.isArray(item.exercises) ? item.exercises : [];
   return `
     <article class="workout-item">
       <div class="workout-head">
@@ -1290,9 +1445,27 @@ function renderWorkoutItem(item) {
           <button class="icon-action danger" data-action="delete-workout" data-id="${item.id}" aria-label="删除训练">${icon("trash")}</button>
         </div>
       </div>
+      ${
+        exercises.length
+          ? `
+            <div class="exercise-list">
+              ${exercises
+                .map(
+                  (exercise) => `
+                    <div class="exercise-item">
+                      <strong>${escapeHTML(exercise.name || "未命名动作")}</strong>
+                      <span>${numberValue(exercise.weight) > 0 ? `${numberValue(exercise.weight)} kg` : "自重"} · ${Math.max(numberValue(exercise.sets), 1)} 组 × ${Math.max(numberValue(exercise.reps), 1)} 次</span>
+                    </div>
+                  `
+                )
+                .join("")}
+            </div>
+          `
+          : ""
+      }
       <div class="workout-metrics">
         <span class="workout-metric">${icon("clock")}<strong>${Math.round(numberValue(item.duration))} 分钟</strong></span>
-        <span class="workout-metric">${icon("flame")}<strong>${Math.round(numberValue(item.calories))} 千卡</strong></span>
+        <span class="workout-metric">${icon("flame")}<strong>${Math.round(numberValue(item.calories))} 千卡</strong>${item.calorieSource === "estimated" ? " · 自动估算" : ""}</span>
         ${item.note ? `<span class="workout-metric">${icon("info")}${escapeHTML(item.note)}</span>` : ""}
       </div>
     </article>
@@ -1318,7 +1491,7 @@ function renderTraining() {
     ${renderPageHeader(
       "训练记录",
       "每一次动起来都算数",
-      "记录训练时长和大致消耗，关注稳定节奏，不用被单日数字绑住。",
+      "记录动作、重量、组数和次数，消耗会根据训练内容与身体数据自动估算。",
       `<button class="btn btn-primary" data-action="open-workout">${icon("plus")}记录训练</button>`
     )}
     <section class="metric-grid" aria-label="近七天训练摘要">
@@ -1536,6 +1709,7 @@ function renderBody() {
 
 function renderSettings() {
   const profile = state.profile;
+  const autoGoals = profile.autoUpdateGoals !== false;
   const installLabel = deferredInstallPrompt ? "安装到当前设备" : "查看安装说明";
   const storageSize = new Blob([JSON.stringify(state)]).size;
   const latestWeight = sortedWeights().at(-1);
@@ -1618,26 +1792,33 @@ function renderSettings() {
               <label for="profile-workouts">每周训练目标</label>
               <div class="input-with-unit"><input id="profile-workouts" name="weeklyWorkoutGoal" type="number" min="1" max="14" step="1" value="${numberValue(profile.weeklyWorkoutGoal, 4)}" required /><span>次</span></div>
             </div>
+            <label class="check-row span-3">
+              <input id="profile-auto-goals" name="autoUpdateGoals" type="checkbox" ${autoGoals ? "checked" : ""} />
+              <span>
+                <strong>自动跟随推荐目标</strong>
+                <small>修改身体数据或记录新体重后，热量与三大营养素目标会自动同步，避免推荐值和实际目标不一致。</small>
+              </span>
+            </label>
             <div class="field">
               <label for="profile-calories">热量目标</label>
-              <div class="input-with-unit"><input id="profile-calories" name="calorieGoal" type="number" min="1000" max="6000" step="10" value="${numberValue(profile.calorieGoal, 2100)}" required /><span>kcal</span></div>
+              <div class="input-with-unit"><input class="goal-input" id="profile-calories" name="calorieGoal" type="number" min="1000" max="6000" step="10" value="${numberValue(profile.calorieGoal, 2100)}" ${autoGoals ? "disabled" : ""} required /><span>kcal</span></div>
             </div>
             <div class="field">
               <label for="profile-protein">蛋白质目标</label>
-              <div class="input-with-unit"><input id="profile-protein" name="proteinGoal" type="number" min="30" max="400" step="5" value="${numberValue(profile.proteinGoal, 120)}" required /><span>g</span></div>
+              <div class="input-with-unit"><input class="goal-input" id="profile-protein" name="proteinGoal" type="number" min="30" max="400" step="5" value="${numberValue(profile.proteinGoal, 120)}" ${autoGoals ? "disabled" : ""} required /><span>g</span></div>
             </div>
             <div class="field">
               <label for="profile-carbs">碳水目标</label>
-              <div class="input-with-unit"><input id="profile-carbs" name="carbGoal" type="number" min="30" max="700" step="5" value="${numberValue(profile.carbGoal, 245)}" required /><span>g</span></div>
+              <div class="input-with-unit"><input class="goal-input" id="profile-carbs" name="carbGoal" type="number" min="30" max="700" step="5" value="${numberValue(profile.carbGoal, 245)}" ${autoGoals ? "disabled" : ""} required /><span>g</span></div>
             </div>
             <div class="field">
               <label for="profile-fat">脂肪目标</label>
-              <div class="input-with-unit"><input id="profile-fat" name="fatGoal" type="number" min="20" max="250" step="5" value="${numberValue(profile.fatGoal, 70)}" required /><span>g</span></div>
+              <div class="input-with-unit"><input class="goal-input" id="profile-fat" name="fatGoal" type="number" min="20" max="250" step="5" value="${numberValue(profile.fatGoal, 70)}" ${autoGoals ? "disabled" : ""} required /><span>g</span></div>
             </div>
           </div>
           <div data-recommendation-preview></div>
           <div class="settings-form-footer">
-            <button class="btn btn-secondary" type="button" data-action="apply-recommendation">${icon("sparkles")}按推荐值填入</button>
+            <button class="btn btn-secondary" type="button" data-action="apply-recommendation" ${autoGoals ? "disabled" : ""}>${icon("sparkles")}按推荐值填入</button>
             <button class="btn btn-primary" type="submit">${icon("check")}保存设置</button>
           </div>
         </form>
@@ -1904,7 +2085,7 @@ function openMealModal(type = "lunch", id = null) {
   openModal({
     eyebrow: `${relativeDate(date)} · ${formatShortDate(date)}`,
     title: item ? "编辑饮食记录" : "添加食物",
-    description: "填写大致数值即可，你可以根据包装标签或个人经验调整。",
+    description: "输入食物名称和重量后会自动估算营养值，也可以根据包装标签继续手动修改。",
     large: true,
     body: `
       <form id="meal-form">
@@ -1922,6 +2103,10 @@ function openMealModal(type = "lunch", id = null) {
           <div class="field span-2">
             <label for="meal-title">食物名称</label>
             <input id="meal-title" name="title" type="text" maxlength="50" value="${escapeHTML(item?.title || "")}" placeholder="例如：鸡胸肉糙米饭" required />
+          </div>
+          <div class="field">
+            <label for="meal-grams">食物重量</label>
+            <div class="input-with-unit"><input id="meal-grams" name="grams" type="number" min="1" max="5000" step="1" value="${numberValue(item?.grams) > 0 ? numberValue(item.grams) : item ? "" : 100}" placeholder="例如：150" /><span>g</span></div>
           </div>
           <div class="field">
             <label for="meal-type">餐次</label>
@@ -1951,14 +2136,59 @@ function openMealModal(type = "lunch", id = null) {
             <label for="meal-fat">脂肪</label>
             <div class="input-with-unit"><input id="meal-fat" name="fat" type="number" min="0" max="500" step="0.1" value="${numberValue(item?.fat)}" /><span>g</span></div>
           </div>
+          <div class="span-2 estimate-note" data-food-estimate-hint>输入常见食物名称和重量后，会自动填入热量与三大营养素。</div>
         </div>
-        <div class="modal-footer" style="margin:22px -22px -22px">
+        <div class="modal-footer form-modal-footer">
           <button type="button" class="btn btn-secondary" data-action="close-modal">取消</button>
           <button type="submit" class="btn btn-primary">${icon("check")}${item ? "保存修改" : "添加到记录"}</button>
         </div>
       </form>
-    `
+    `,
+    onMount: () => {
+      const form = document.getElementById("meal-form");
+      if (item?.grams) {
+        updateFoodEstimateFromForm(form);
+      } else {
+        updateFoodEstimateHint(form);
+      }
+    }
   });
+}
+
+function updateFoodEstimateHint(form, message = "", tone = "") {
+  const hint = form?.querySelector("[data-food-estimate-hint]");
+  if (!hint) return;
+  hint.textContent =
+    message ||
+    (form.elements.title?.value
+      ? "未在本地食物库中匹配到这项食物，请按包装标签填写营养值。"
+      : "输入常见食物名称和重量后，会自动填入热量与三大营养素。");
+  hint.dataset.tone = tone;
+}
+
+function updateFoodEstimateFromForm(form) {
+  if (!form) return null;
+  const name = form.elements.title?.value || "";
+  const grams = numberValue(form.elements.grams?.value);
+  if (!name || !grams) {
+    updateFoodEstimateHint(form);
+    return null;
+  }
+  const estimate = estimateFoodNutrition(name, grams);
+  if (!estimate) {
+    updateFoodEstimateHint(form);
+    return null;
+  }
+  form.elements.calories.value = estimate.calories;
+  form.elements.protein.value = estimate.protein;
+  form.elements.carbs.value = estimate.carbs;
+  form.elements.fat.value = estimate.fat;
+  updateFoodEstimateHint(
+    form,
+    `已按「${estimate.food.name}」${Math.round(estimate.grams)}g 自动估算，可继续手动修改。`,
+    "success"
+  );
+  return estimate;
 }
 
 function fillFoodPreset(index) {
@@ -1966,13 +2196,82 @@ function fillFoodPreset(index) {
   const form = document.getElementById("meal-form");
   if (!preset || !form) return;
   form.elements.title.value = preset.title;
+  form.elements.grams.value = preset.grams;
   form.elements.type.value = preset.type;
   form.elements.time.value = preset.time;
-  form.elements.calories.value = preset.calories;
-  form.elements.protein.value = preset.protein;
-  form.elements.carbs.value = preset.carbs;
-  form.elements.fat.value = preset.fat;
-  form.elements.title.focus();
+  updateFoodEstimateFromForm(form);
+  form.elements.grams.focus();
+}
+
+function renderExerciseRow(exercise = {}, index = 0) {
+  return `
+    <div class="exercise-row" data-exercise-row>
+      <span class="exercise-index">${index + 1}</span>
+      <div class="exercise-fields">
+        <label class="exercise-field exercise-field-name">
+          <span>动作</span>
+          <input data-exercise-field="name" type="text" maxlength="30" value="${escapeHTML(exercise.name || "")}" placeholder="例如：深蹲" />
+        </label>
+        <label class="exercise-field">
+          <span>重量 kg</span>
+          <input data-exercise-field="weight" type="number" min="0" max="1000" step="0.5" value="${exercise.weight === "" || exercise.weight == null ? "" : numberValue(exercise.weight)}" placeholder="0=自重" />
+        </label>
+        <label class="exercise-field">
+          <span>组数</span>
+          <input data-exercise-field="sets" type="number" min="1" max="50" step="1" value="${numberValue(exercise.sets, 3) || 3}" />
+        </label>
+        <label class="exercise-field">
+          <span>每组次数</span>
+          <input data-exercise-field="reps" type="number" min="1" max="500" step="1" value="${numberValue(exercise.reps, 10) || 10}" />
+        </label>
+      </div>
+      <button class="icon-action danger" type="button" data-action="remove-exercise-row" aria-label="删除这个动作">${icon("trash")}</button>
+    </div>
+  `;
+}
+
+function refreshExerciseRows(form) {
+  form?.querySelectorAll("[data-exercise-row]").forEach((row, index) => {
+    const label = row.querySelector(".exercise-index");
+    if (label) label.textContent = String(index + 1);
+  });
+}
+
+function collectExerciseRows(form) {
+  if (!form) return [];
+  return Array.from(form.querySelectorAll("[data-exercise-row]"))
+    .map((row) => ({
+      name: String(row.querySelector('[data-exercise-field="name"]')?.value || "").trim(),
+      weight: numberValue(row.querySelector('[data-exercise-field="weight"]')?.value),
+      sets: Math.max(numberValue(row.querySelector('[data-exercise-field="sets"]')?.value, 1), 1),
+      reps: Math.max(numberValue(row.querySelector('[data-exercise-field="reps"]')?.value, 1), 1)
+    }))
+    .filter((exercise) => exercise.name);
+}
+
+function updateWorkoutEstimateFromForm(form, { force = false } = {}) {
+  if (!form) return null;
+  const exercises = collectExerciseRows(form);
+  const bodyWeight = numberValue(sortedWeights().at(-1)?.weight, 65);
+  const estimate = estimateWorkoutCalories({
+    type: form.elements.type?.value || "other",
+    duration: form.elements.duration?.value,
+    exercises,
+    bodyWeight
+  });
+  const hint = form.querySelector("[data-workout-estimate-hint]");
+  const manual = form.dataset.caloriesManual === "true";
+  if (!manual || force) {
+    form.elements.calories.value = estimate.calories;
+    form.dataset.caloriesManual = "false";
+  }
+  if (hint) {
+    hint.textContent =
+      manual && !force
+        ? "当前为手动消耗值；点击“自动估算”可按训练内容重新计算。"
+        : `自动估算约 ${estimate.calories} 千卡（MET ${estimate.met.toFixed(2)}，按 ${bodyWeight.toFixed(1)} kg 和 ${Math.round(numberValue(form.elements.duration?.value))} 分钟计算）。可手动修改。`;
+  }
+  return estimate;
 }
 
 function openWorkoutModal(preset = null, id = null) {
@@ -1982,17 +2281,23 @@ function openWorkoutModal(preset = null, id = null) {
     type: "strength",
     date: activeDate || todayISO(),
     duration: 30,
-    calories: 180,
-    note: ""
+    calories: 0,
+    note: "",
+    exercises: [{ name: "", weight: "", sets: 3, reps: 10 }],
+    calorieSource: "estimated"
   };
+  const exerciseRows =
+    Array.isArray(data.exercises) && data.exercises.length
+      ? data.exercises
+      : [{ name: "", weight: "", sets: 3, reps: 10 }];
 
   openModal({
     eyebrow: item ? "修改训练记录" : "记录一次训练",
     title: item ? "编辑训练" : "今天练了什么？",
-    description: "时长和消耗不需要非常精确，稳定记录更有价值。",
+    description: "记录动作、重量、组数和次数；消耗会根据当前体重、训练时长和总训练量自动估算。",
     large: true,
     body: `
-      <form id="workout-form">
+      <form id="workout-form" data-calories-manual="${item && item.calorieSource !== "estimated" ? "true" : "false"}">
         <input type="hidden" name="id" value="${item?.id || ""}" />
         ${
           item
@@ -2030,24 +2335,42 @@ function openWorkoutModal(preset = null, id = null) {
             <div class="input-with-unit"><input id="workout-duration" name="duration" type="number" min="1" max="600" step="1" value="${numberValue(data.duration)}" required /><span>分钟</span></div>
           </div>
           <div class="field">
-            <label for="workout-calories">估算消耗</label>
+            <div class="label-line">
+              <label for="workout-calories">估算消耗</label>
+              <button class="inline-action" type="button" data-action="estimate-workout-calories">自动估算</button>
+            </div>
             <div class="input-with-unit"><input id="workout-calories" name="calories" type="number" min="0" max="5000" step="1" value="${numberValue(data.calories)}" required /><span>kcal</span></div>
           </div>
           <div class="field span-2">
-            <label for="workout-note">备注（选填）</label>
-            <input id="workout-note" name="note" type="text" maxlength="100" value="${escapeHTML(data.note || "")}" placeholder="动作、强度或当时的感觉" />
+            <div class="exercise-section-head">
+              <div>
+                <span class="field-label">训练动作</span>
+                <span class="field-help">重量填 0 或留空表示自重训练</span>
+              </div>
+              <button class="btn btn-secondary btn-sm" type="button" data-action="add-exercise-row">${icon("plus")}添加动作</button>
+            </div>
+            <div class="exercise-rows" id="exercise-rows">
+              ${exerciseRows.map(renderExerciseRow).join("")}
+            </div>
+            <span class="field-help" data-workout-estimate-hint></span>
+          </div>
+          <div class="field span-2">
+            <label for="workout-note">训练感受或备注（选填）</label>
+            <input id="workout-note" name="note" type="text" maxlength="100" value="${escapeHTML(data.note || "")}" placeholder="例如：最后一组接近力竭，整体状态不错" />
           </div>
         </div>
-        <div class="modal-footer" style="margin:22px -22px -22px">
+        <div class="modal-footer form-modal-footer">
           <button type="button" class="btn btn-secondary" data-action="close-modal">取消</button>
           <button type="submit" class="btn btn-primary">${icon("check")}${item ? "保存修改" : "保存训练"}</button>
         </div>
       </form>
     `,
     onMount: (root) => {
+      const form = root.querySelector("#workout-form");
+      const force = !item || (item?.calorieSource === "estimated" && Array.isArray(item.exercises) && item.exercises.length);
+      updateWorkoutEstimateFromForm(form, { force });
       if (!preset && !item) {
-        const titleInput = root.querySelector("#workout-title");
-        if (titleInput) titleInput.focus();
+        root.querySelector("#workout-title")?.focus();
       }
     }
   });
@@ -2060,8 +2383,11 @@ function fillWorkoutPreset(index) {
   form.elements.title.value = preset.title;
   form.elements.type.value = preset.type;
   form.elements.duration.value = preset.duration;
-  form.elements.calories.value = preset.calories;
-  form.elements.note.value = preset.note;
+  form.elements.note.value = preset.note || "";
+  const rows = preset.exercises?.length ? preset.exercises : [{ name: "", weight: "", sets: 3, reps: 10 }];
+  form.querySelector("#exercise-rows").innerHTML = rows.map(renderExerciseRow).join("");
+  form.dataset.caloriesManual = "false";
+  updateWorkoutEstimateFromForm(form, { force: true });
   form.elements.title.focus();
 }
 
@@ -2091,7 +2417,7 @@ function openWeightModal(id = null) {
             <span class="field-help">只有体脂秤或专业测量时才需要填写。</span>
           </div>
         </div>
-        <div class="modal-footer" style="margin:22px -22px -22px">
+        <div class="modal-footer form-modal-footer">
           <button type="button" class="btn btn-secondary" data-action="close-modal">取消</button>
           <button type="submit" class="btn btn-primary">${icon("check")}${item ? "保存修改" : "保存记录"}</button>
         </div>
@@ -2186,6 +2512,7 @@ function buildDemoState() {
     height: 172,
     activityLevel: "moderate",
     goalMode: "recomp",
+    autoUpdateGoals: true,
     calorieGoal: demoRecommendation.calorieTarget,
     proteinGoal: demoRecommendation.protein,
     carbGoal: demoRecommendation.carb,
@@ -2194,9 +2521,9 @@ function buildDemoState() {
     weeklyWorkoutGoal: 4
   };
   const meals = [
-    { id: uid(), date: today, type: "breakfast", title: "燕麦牛奶碗", calories: 365, protein: 18, carbs: 57, fat: 8, time: "08:10" },
-    { id: uid(), date: today, type: "lunch", title: "鸡胸肉糙米饭", calories: 465, protein: 46, carbs: 49, fat: 10, time: "12:20" },
-    { id: uid(), date: today, type: "snack", title: "希腊酸奶水果杯", calories: 215, protein: 17, carbs: 28, fat: 4, time: "16:00" },
+    { id: uid(), date: today, type: "breakfast", title: "燕麦牛奶碗", grams: 350, calories: 365, protein: 18, carbs: 57, fat: 8, time: "08:10" },
+    { id: uid(), date: today, type: "lunch", title: "鸡胸肉糙米饭", grams: 350, calories: 465, protein: 46, carbs: 49, fat: 10, time: "12:20" },
+    { id: uid(), date: today, type: "snack", title: "希腊酸奶水果杯", grams: 300, calories: 215, protein: 17, carbs: 28, fat: 4, time: "16:00" },
     { id: uid(), date: shiftISO(today, -1), type: "breakfast", title: "全麦鸡蛋三明治", calories: 420, protein: 25, carbs: 48, fat: 14, time: "08:00" },
     { id: uid(), date: shiftISO(today, -1), type: "lunch", title: "牛肉蔬菜荞麦面", calories: 560, protein: 39, carbs: 67, fat: 16, time: "12:30" },
     { id: uid(), date: shiftISO(today, -1), type: "dinner", title: "豆腐虾仁煲", calories: 445, protein: 37, carbs: 33, fat: 18, time: "19:10" },
@@ -2205,8 +2532,22 @@ function buildDemoState() {
     { id: uid(), date: shiftISO(today, -2), type: "dinner", title: "番茄鸡肉意面", calories: 610, protein: 42, carbs: 76, fat: 16, time: "18:55" }
   ];
   const workouts = [
-    { id: uid(), date: today, title: "全身力量训练", type: "strength", duration: 50, calories: 310, note: "深蹲、卧推、划船各 4 组" },
-    { id: uid(), date: shiftISO(today, -1), title: "公园轻松跑", type: "run", duration: 36, calories: 286, note: "5 公里，配速舒适" },
+    {
+      id: uid(),
+      date: today,
+      title: "全身力量训练",
+      type: "strength",
+      duration: 50,
+      calories: 330,
+      calorieSource: "estimated",
+      exercises: [
+        { name: "深蹲", weight: 60, sets: 4, reps: 8 },
+        { name: "卧推", weight: 40, sets: 4, reps: 8 },
+        { name: "杠铃划船", weight: 50, sets: 4, reps: 8 }
+      ],
+      note: "最后一组接近力竭"
+    },
+    { id: uid(), date: shiftISO(today, -1), title: "公园轻松跑", type: "run", duration: 36, calories: 286, calorieSource: "estimated", exercises: [], note: "5 公里，配速舒适" },
     { id: uid(), date: shiftISO(today, -3), title: "上肢力量", type: "strength", duration: 42, calories: 235, note: "肩推、引体向上、俯卧撑" },
     { id: uid(), date: shiftISO(today, -5), title: "下班快走", type: "cardio", duration: 32, calories: 165, note: "绕湖两圈" },
     { id: uid(), date: shiftISO(today, -7), title: "舒展拉伸", type: "yoga", duration: 22, calories: 82, note: "肩颈和髋部放松" }
@@ -2283,7 +2624,7 @@ function confirmAction({ title, description, confirmLabel, onConfirm }) {
         ${icon("info")}
         <span>此操作无法撤销，请确认你已经准备好继续。</span>
       </div>
-      <div class="modal-footer" style="margin:22px -22px -22px">
+      <div class="modal-footer form-modal-footer">
         <button type="button" class="btn btn-secondary" data-action="close-modal">取消</button>
         <button type="button" class="btn btn-danger-soft" id="confirm-action-button">${escapeHTML(confirmLabel)}</button>
       </div>
@@ -2373,6 +2714,29 @@ document.addEventListener("click", (event) => {
   }
   if (action === "workout-preset") {
     fillWorkoutPreset(Number(target.dataset.index));
+    return;
+  }
+  if (action === "add-exercise-row") {
+    const form = document.getElementById("workout-form");
+    const container = form?.querySelector("#exercise-rows");
+    if (container) {
+      const count = container.querySelectorAll("[data-exercise-row]").length;
+      container.insertAdjacentHTML("beforeend", renderExerciseRow({}, count));
+      refreshExerciseRows(form);
+      updateWorkoutEstimateFromForm(form);
+      container.lastElementChild?.querySelector("input")?.focus();
+    }
+    return;
+  }
+  if (action === "remove-exercise-row") {
+    const form = target.closest("#workout-form");
+    target.closest("[data-exercise-row]")?.remove();
+    refreshExerciseRows(form);
+    updateWorkoutEstimateFromForm(form);
+    return;
+  }
+  if (action === "estimate-workout-calories") {
+    updateWorkoutEstimateFromForm(document.getElementById("workout-form"), { force: true });
     return;
   }
   if (action === "open-weight") {
@@ -2503,6 +2867,7 @@ document.addEventListener("submit", (event) => {
       type: MEALS[data.type] ? data.type : "snack",
       title: String(data.title || "").trim(),
       time: data.time || "",
+      grams: data.grams ? clamp(numberValue(data.grams), 1, 5000) : "",
       calories: Math.max(numberValue(data.calories), 0),
       protein: Math.max(numberValue(data.protein), 0),
       carbs: Math.max(numberValue(data.carbs), 0),
@@ -2526,7 +2891,9 @@ document.addEventListener("submit", (event) => {
       date: data.date || todayISO(),
       duration: Math.max(numberValue(data.duration), 1),
       calories: Math.max(numberValue(data.calories), 0),
-      note: String(data.note || "").trim()
+      note: String(data.note || "").trim(),
+      exercises: collectExerciseRows(form),
+      calorieSource: form.dataset.caloriesManual === "true" ? "manual" : "estimated"
     };
     if (existing) Object.assign(existing, item);
     else state.workouts.push(item);
@@ -2553,25 +2920,73 @@ document.addEventListener("submit", (event) => {
     } else {
       state.weights.push(item);
     }
+    let syncedGoals = false;
+    if (state.profile.autoUpdateGoals !== false) {
+      const latest = sortedWeights().at(-1);
+      const recommendations = calculateRecommendations({
+        sex: state.profile.sex,
+        age: state.profile.age,
+        height: state.profile.height,
+        weight: numberValue(latest?.weight, 65),
+        activityLevel: state.profile.activityLevel,
+        goalMode: state.profile.goalMode
+      });
+      state.profile.calorieGoal = recommendations.calorieTarget;
+      state.profile.proteinGoal = recommendations.protein;
+      state.profile.carbGoal = recommendations.carb;
+      state.profile.fatGoal = recommendations.fat;
+      syncedGoals = true;
+    }
     saveState();
     closeModal();
     render();
-    showToast(existing ? "体重记录已更新" : "今天的体重已保存");
+    showToast(
+      syncedGoals
+        ? `${existing ? "体重记录已更新" : "今天的体重已保存"}，推荐目标已同步`
+        : existing
+          ? "体重记录已更新"
+          : "今天的体重已保存"
+    );
     return;
   }
 
   if (formId === "profile-form") {
+    const autoUpdateGoals = form.elements.autoUpdateGoals?.checked ?? state.profile.autoUpdateGoals !== false;
+    const sex = ["male", "female", "unspecified"].includes(data.sex) ? data.sex : "unspecified";
+    const age = clamp(numberValue(data.age, 28), 16, 100);
+    const height = clamp(numberValue(data.height), 100, 230);
+    const activityLevel = ACTIVITY_LEVELS[data.activityLevel] ? data.activityLevel : "light";
+    const goalMode = GOAL_PRESETS[data.goalMode] ? data.goalMode : "recomp";
+    const recommendations = autoUpdateGoals
+      ? calculateRecommendations({
+          sex,
+          age,
+          height,
+          weight: numberValue(sortedWeights().at(-1)?.weight, 65),
+          activityLevel,
+          goalMode
+        })
+      : null;
     state.profile = {
       name: String(data.name || "").trim() || "朋友",
-      sex: ["male", "female", "unspecified"].includes(data.sex) ? data.sex : "unspecified",
-      age: clamp(numberValue(data.age, 28), 16, 100),
-      height: clamp(numberValue(data.height), 100, 230),
-      activityLevel: ACTIVITY_LEVELS[data.activityLevel] ? data.activityLevel : "light",
-      goalMode: GOAL_PRESETS[data.goalMode] ? data.goalMode : "recomp",
-      calorieGoal: clamp(numberValue(data.calorieGoal), 1000, 6000),
-      proteinGoal: clamp(numberValue(data.proteinGoal), 30, 400),
-      carbGoal: clamp(numberValue(data.carbGoal), 30, 700),
-      fatGoal: clamp(numberValue(data.fatGoal), 20, 250),
+      sex,
+      age,
+      height,
+      activityLevel,
+      goalMode,
+      autoUpdateGoals,
+      calorieGoal: recommendations
+        ? recommendations.calorieTarget
+        : clamp(numberValue(data.calorieGoal), 1000, 6000),
+      proteinGoal: recommendations
+        ? recommendations.protein
+        : clamp(numberValue(data.proteinGoal), 30, 400),
+      carbGoal: recommendations
+        ? recommendations.carb
+        : clamp(numberValue(data.carbGoal), 30, 700),
+      fatGoal: recommendations
+        ? recommendations.fat
+        : clamp(numberValue(data.fatGoal), 20, 250),
       waterGoal: clamp(numberValue(data.waterGoal), 500, 6000),
       weeklyWorkoutGoal: clamp(numberValue(data.weeklyWorkoutGoal), 1, 14)
     };
@@ -2582,10 +2997,39 @@ document.addEventListener("submit", (event) => {
 });
 
 function handleRecommendationInput(event) {
+  const target = event.target;
   const form = event.target.form;
   const formId = form?.getAttribute("id");
   if (formId === "onboarding-form" || formId === "profile-form") {
+    if (formId === "profile-form" && target.name === "autoUpdateGoals") {
+      const autoGoals = target.checked;
+      form.querySelectorAll(".goal-input").forEach((input) => {
+        input.disabled = autoGoals;
+      });
+      const applyButton = form.querySelector('[data-action="apply-recommendation"]');
+      if (applyButton) applyButton.disabled = autoGoals;
+    }
     updateRecommendationPreview(form);
+    return;
+  }
+  if (formId === "meal-form" && (target.name === "title" || target.name === "grams")) {
+    updateFoodEstimateFromForm(form);
+    return;
+  }
+  if (formId === "workout-form") {
+    if (target.name === "calories" && event.type === "input") {
+      form.dataset.caloriesManual = "true";
+      const hint = form.querySelector("[data-workout-estimate-hint]");
+      if (hint) hint.textContent = "当前为手动消耗值；点击“自动估算”可按训练内容重新计算。";
+      return;
+    }
+    if (
+      target.name === "type" ||
+      target.name === "duration" ||
+      target.dataset.exerciseField
+    ) {
+      updateWorkoutEstimateFromForm(form);
+    }
   }
 }
 

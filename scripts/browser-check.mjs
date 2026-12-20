@@ -234,15 +234,32 @@ try {
 
   await evaluate('document.querySelector("[data-action=open-meal][data-meal=dinner]").click()');
   await waitFor('document.querySelector("#meal-form")');
-  const mealFormState = await evaluate(`(() => {
+  const foodEstimate = await evaluate(`(() => {
     const form = document.querySelector("#meal-form");
-    form.elements.title.value = "自动化测试晚餐";
+    form.elements.title.value = "鸡胸肉";
+    form.elements.grams.value = "150";
+    form.elements.title.dispatchEvent(new Event("input", { bubbles: true }));
     form.elements.type.value = "dinner";
     form.elements.time.value = "19:30";
-    form.elements.calories.value = "420";
-    form.elements.protein.value = "35";
-    form.elements.carbs.value = "45";
-    form.elements.fat.value = "12";
+    return {
+      calories: Number(form.elements.calories.value),
+      protein: Number(form.elements.protein.value),
+      carbs: Number(form.elements.carbs.value),
+      fat: Number(form.elements.fat.value),
+      hint: form.querySelector("[data-food-estimate-hint]").innerText
+    };
+  })()`);
+  results.checks.foodEstimateFromWeight =
+    foodEstimate.calories === 248 &&
+    foodEstimate.protein === 46.5 &&
+    foodEstimate.carbs === 0 &&
+    foodEstimate.fat === 5.4 &&
+    foodEstimate.hint.includes("鸡胸肉");
+  await sleep(120);
+  await screenshot("02b-meal-estimate-desktop.png");
+  results.screenshots.push("02b-meal-estimate-desktop.png");
+  const mealFormState = await evaluate(`(() => {
+    const form = document.querySelector("#meal-form");
     const invalid = Array.from(form.elements).find((element) => !element.checkValidity());
     form.querySelector('button[type="submit"]').click();
     return { valid: form.checkValidity(), invalid: invalid ? invalid.name : null };
@@ -250,7 +267,7 @@ try {
   results.checks.mealFormValid = mealFormState.valid && mealFormState.invalid === null;
   await waitFor('!document.querySelector("#meal-form")');
   results.checks.addMeal = await evaluate(
-    'JSON.parse(localStorage.getItem("fitlife-data-v1")).meals.some((meal) => meal.title === "自动化测试晚餐")'
+    'JSON.parse(localStorage.getItem("fitlife-data-v1")).meals.some((meal) => meal.title === "鸡胸肉" && meal.grams === 150 && meal.calories === 248)'
   );
 
   await evaluate('location.hash = "training"');
@@ -262,19 +279,47 @@ try {
 
   await evaluate('document.querySelector("[data-action=open-workout]").click()');
   await waitFor('document.querySelector("#workout-form")');
+  const workoutEstimate = await evaluate(`(() => {
+    const form = document.querySelector("#workout-form");
+    form.elements.title.value = "自动化测试力量训练";
+    form.elements.type.value = "strength";
+    form.elements.duration.value = "45";
+    const row = form.querySelector("[data-exercise-row]");
+    row.querySelector('[data-exercise-field="name"]').value = "哑铃卧推";
+    row.querySelector('[data-exercise-field="weight"]').value = "20";
+    row.querySelector('[data-exercise-field="sets"]').value = "4";
+    row.querySelector('[data-exercise-field="reps"]').value = "10";
+    row.querySelector('[data-exercise-field="name"]').dispatchEvent(new Event("input", { bubbles: true }));
+    form.elements.note.value = "验证训练记录表单";
+    return {
+      calories: Number(form.elements.calories.value),
+      hint: form.querySelector("[data-workout-estimate-hint]").innerText,
+      exerciseCount: form.querySelectorAll("[data-exercise-row]").length
+    };
+  })()`);
+  results.checks.workoutEstimateFromContent =
+    workoutEstimate.calories >= 200 &&
+    workoutEstimate.calories <= 320 &&
+    workoutEstimate.hint.includes("自动估算") &&
+    workoutEstimate.exerciseCount === 1;
+  await sleep(120);
+  await screenshot("03b-workout-structure-desktop.png");
+  results.screenshots.push("03b-workout-structure-desktop.png");
   await evaluate(`(() => {
     const form = document.querySelector("#workout-form");
-    form.elements.title.value = "自动化测试训练";
-    form.elements.type.value = "cardio";
-    form.elements.duration.value = "24";
-    form.elements.calories.value = "135";
-    form.elements.note.value = "验证训练记录表单";
     form.querySelector('button[type="submit"]').click();
   })()`);
   await waitFor('!document.querySelector("#workout-form")');
-  results.checks.addWorkout = await evaluate(
-    'JSON.parse(localStorage.getItem("fitlife-data-v1")).workouts.some((workout) => workout.title === "自动化测试训练")'
-  );
+  results.checks.addWorkout = await evaluate(`(() => {
+    const workout = JSON.parse(localStorage.getItem("fitlife-data-v1")).workouts.find((item) => item.title === "自动化测试力量训练");
+    return Boolean(workout) &&
+      workout.exercises.length === 1 &&
+      workout.exercises[0].name === "哑铃卧推" &&
+      workout.exercises[0].weight === 20 &&
+      workout.exercises[0].sets === 4 &&
+      workout.exercises[0].reps === 10 &&
+      workout.calorieSource === "estimated";
+  })()`);
 
   await evaluate('location.hash = "diet"');
   await waitFor('document.querySelector(".diet-layout")');
@@ -290,7 +335,7 @@ try {
   await waitFor('document.querySelector("#weight-form")');
   await evaluate(`(() => {
     const form = document.querySelector("#weight-form");
-    form.elements.weight.value = "64.9";
+    form.elements.weight.value = "70";
     form.elements.bodyFat.value = "18.4";
     form.querySelector('button[type="submit"]').click();
   })()`);
@@ -298,7 +343,14 @@ try {
   results.checks.updateWeight = await evaluate(`(() => {
     const weights = JSON.parse(localStorage.getItem("fitlife-data-v1")).weights;
     const latest = weights.sort((a, b) => a.date.localeCompare(b.date)).at(-1);
-    return latest.weight === 64.9 && latest.bodyFat === 18.4;
+    return latest.weight === 70 && latest.bodyFat === 18.4;
+  })()`);
+  results.checks.weightAutoSyncsGoals = await evaluate(`(() => {
+    const profile = JSON.parse(localStorage.getItem("fitlife-data-v1")).profile;
+    return profile.autoUpdateGoals === true &&
+      profile.goalMode === "recomp" &&
+      profile.calorieGoal === 2150 &&
+      profile.proteinGoal === 140;
   })()`);
 
   await evaluate('location.hash = "settings"');
@@ -307,12 +359,19 @@ try {
   results.checks.settingsHasGoalModes = await evaluate(
     'document.querySelectorAll("#profile-goal-mode option").length === 4'
   );
+  results.checks.autoGoalsEnabled = await evaluate(`(() => {
+    const form = document.querySelector("#profile-form");
+    return form.elements.autoUpdateGoals.checked &&
+      form.elements.calorieGoal.disabled &&
+      document.querySelector("[data-action=apply-recommendation]").disabled;
+  })()`);
   results.checks.autoBackupEnabled = await evaluate(
     'Boolean(document.querySelector("[data-action=restore-backup]:not(:disabled)")) && document.body.innerText.includes("本机自动备份")'
   );
   const appliedRecommendation = await evaluate(`(() => {
-    document.querySelector("[data-action=apply-recommendation]").click();
     const form = document.querySelector("#profile-form");
+    form.elements.autoUpdateGoals.click();
+    document.querySelector("[data-action=apply-recommendation]").click();
     const values = {
       calories: Number(form.elements.calorieGoal.value),
       protein: Number(form.elements.proteinGoal.value),
@@ -324,7 +383,10 @@ try {
   })()`);
   results.checks.applyRecommendation = await evaluate(`(() => {
     const profile = JSON.parse(localStorage.getItem("fitlife-data-v1")).profile;
-    return profile.goalMode === "recomp" && profile.calorieGoal === ${appliedRecommendation.calories} && profile.proteinGoal === ${appliedRecommendation.protein};
+    return profile.autoUpdateGoals === false &&
+      profile.goalMode === "recomp" &&
+      profile.calorieGoal === ${appliedRecommendation.calories} &&
+      profile.proteinGoal === ${appliedRecommendation.protein};
   })()`);
 
   await send("Emulation.setDeviceMetricsOverride", {
@@ -352,6 +414,22 @@ try {
   await sleep(220);
   await screenshot("06-diet-mobile.png");
   results.screenshots.push("06-diet-mobile.png");
+  await evaluate('document.querySelector(".page-content [data-action=open-meal]").click()');
+  await waitFor('document.querySelector("#meal-form")');
+  await evaluate(`(() => {
+    const form = document.querySelector("#meal-form");
+    form.elements.title.value = "香蕉";
+    form.elements.grams.value = "120";
+    form.elements.title.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await sleep(160);
+  await screenshot("06b-food-estimate-mobile.png");
+  results.screenshots.push("06b-food-estimate-mobile.png");
+  results.checks.mobileFoodModalNoOverflow = await evaluate(`(() => {
+    const modal = document.querySelector(".modal");
+    return modal.scrollWidth <= modal.clientWidth + 1;
+  })()`);
+  await evaluate('document.querySelector("#meal-form [data-action=close-modal]").click()');
 
   await evaluate('location.hash = "settings"');
   await waitFor('document.querySelector(".settings-layout")');
@@ -392,10 +470,25 @@ try {
     screenHeight: 800
   });
   await navigate(`${baseUrl}/#training`);
+  await waitFor('document.querySelector(".training-layout")');
   await sleep(180);
   results.checks.smallMobileNoOverflow = await evaluate(
     "document.documentElement.scrollWidth <= window.innerWidth + 1"
   );
+  await evaluate('document.querySelector(".page-content [data-action=open-workout]").click()');
+  await waitFor('document.querySelector("#workout-form")');
+  await sleep(180);
+  await screenshot("09-workout-structure-mobile.png");
+  results.screenshots.push("09-workout-structure-mobile.png");
+  results.checks.mobileWorkoutModalNoOverflow = await evaluate(`(() => {
+    const modal = document.querySelector(".modal");
+    return modal.scrollWidth <= modal.clientWidth + 1;
+  })()`);
+  await evaluate('document.querySelector(".modal").scrollTop = 520');
+  await sleep(160);
+  await screenshot("09b-workout-exercises-mobile.png");
+  results.screenshots.push("09b-workout-exercises-mobile.png");
+  await evaluate('document.querySelector("#workout-form [data-action=close-modal]").click()');
 
   const legacyState = {
     version: 1,
@@ -444,9 +537,11 @@ try {
   await reloadPage();
   results.checks.legacyMigrationPreservesData = await evaluate(`(() => {
     const migrated = JSON.parse(localStorage.getItem("fitlife-data-v1"));
-    return migrated.version === 2 &&
+    return migrated.version === 3 &&
       migrated.profile.name === "旧版用户" &&
-      migrated.profile.calorieGoal === 1950 &&
+      migrated.profile.calorieGoal === 1770 &&
+      migrated.profile.proteinGoal === 135 &&
+      migrated.profile.autoUpdateGoals === true &&
       migrated.profile.sex === "unspecified" &&
       migrated.profile.goalMode === "recomp" &&
       migrated.meals.some((meal) => meal.id === "legacy-meal" && meal.title === "必须保留的旧版饮食") &&
@@ -479,7 +574,7 @@ try {
     'Promise.race([navigator.serviceWorker.ready.then((registration) => Boolean(registration.active)), new Promise((resolve) => setTimeout(() => resolve(false), 5000))])'
   );
   results.checks.shellCacheReady = await evaluate(
-    'caches.keys().then((keys) => keys.includes("fitlife-shell-v3"))'
+    'caches.keys().then((keys) => keys.includes("fitlife-shell-v4"))'
   );
   results.checks.manifestLinked = await evaluate(
     'Boolean(document.querySelector(\'link[rel="manifest"]\'))'
