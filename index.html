@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#17362f" />
+    <meta name="description" content="FitLife - 简洁、私密、可离线使用的健身与饮食记录工具" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="FitLife" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./assets/icon-192.png" />
+    <link rel="stylesheet" href="./styles.css" />
+    <title>FitLife · 健身饮食记录</title>
+  </head>
+  <body>
+    <div id="app">
+      <div class="boot-screen" aria-label="正在加载 FitLife">
+        <div class="boot-mark">F</div>
+        <p>正在准备今天的记录…</p>
+      </div>
+    </div>
+    <div id="modal-root"></div>
+    <div id="toast-root" class="toast-root" aria-live="polite"></div>
+    <input id="import-file" type="file" accept="application/json,.json" hidden />
+    <noscript>FitLife 需要启用 JavaScript 才能使用。</noscript>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
