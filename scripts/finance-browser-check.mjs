@@ -340,6 +340,57 @@ try {
       state.settings.investmentValue === 1000 &&
       document.body.innerText.includes("¥21,000");
   })()`);
+
+  await evaluate('document.querySelector("[data-action=open-funds]").click()');
+  await waitFor('document.querySelector("#fund-form")');
+  await evaluate(`(() => {
+    const form = document.querySelector("#fund-form");
+    form.elements.code.value = "001186";
+    form.elements.shares.value = "100";
+    form.querySelector("button[type=submit]").click();
+  })()`);
+  await waitFor('JSON.parse(localStorage.getItem("jianzhang-data-v1")).funds.length === 1', 10000);
+  results.checks.fundNavFetched = await evaluate(`(() => {
+    const state = JSON.parse(localStorage.getItem("jianzhang-data-v1"));
+    const fund = state.funds[0];
+    const fundValue = fund.shares * fund.nav;
+    return fund.code === "001186" &&
+      fund.nav > 0 &&
+      Boolean(fund.name) &&
+      Boolean(fund.navDate) &&
+      Math.abs(state.settings.investmentValue - (fundValue + state.settings.unlistedInvestmentValue)) < 0.02;
+  })()`);
+  await sleep(150);
+  await screenshot("finance-06b-fund-manager-desktop.png");
+  results.screenshots.push("finance-06b-fund-manager-desktop.png");
+  await evaluate('document.querySelector(".fin-modal .modal-close").click()');
+
+  await evaluate('document.querySelector("[data-action=open-plans]").click()');
+  await waitFor('document.querySelector("#plan-form")');
+  await evaluate(`(() => {
+    const state = JSON.parse(localStorage.getItem("jianzhang-data-v1"));
+    const form = document.querySelector("#plan-form");
+    form.elements.name.value = "每日基金定投";
+    form.elements.amount.value = "100";
+    form.elements.frequency.value = "daily";
+    form.elements.fundId.value = state.funds[0].id;
+    form.querySelector("button[type=submit]").click();
+  })()`);
+  await waitFor('!document.querySelector("#plan-form")');
+  await sleep(160);
+  results.checks.recurringPlanAutoInvests = await evaluate(`(() => {
+    const state = JSON.parse(localStorage.getItem("jianzhang-data-v1"));
+    const plan = state.recurringPlans[0];
+    const generated = state.transactions.find((tx) => tx.recurringPlanId === plan.id);
+    return Boolean(plan) &&
+      Boolean(generated) &&
+      generated.type === "invest" &&
+      generated.amount === 100 &&
+      generated.fundId === state.funds[0].id &&
+      state.funds[0].shares > 100 &&
+      Math.abs(state.settings.investmentValue - 1100) < 0.05 &&
+      document.body.innerText.includes("¥21,000");
+  })()`);
   await evaluate(`(() => {
     const form = document.querySelector("#budget-form");
     form.elements.monthlyBudget.value = "4000";
@@ -404,7 +455,7 @@ try {
     'Promise.race([navigator.serviceWorker.ready.then((registration) => Boolean(registration.active)), new Promise((resolve) => setTimeout(() => resolve(false), 5000))])'
   );
   results.checks.shellCacheReady = await evaluate(
-    'caches.keys().then((keys) => keys.includes("jianzhang-shell-v4"))'
+    'caches.keys().then((keys) => keys.includes("jianzhang-shell-v5"))'
   );
   results.checks.manifestLinked = await evaluate(
     'Boolean(document.querySelector(\'link[rel="manifest"]\'))'
@@ -415,6 +466,10 @@ try {
   await writeFile(join(artifactsDir, "finance-check-results.json"), JSON.stringify(results, null, 2));
   console.log(JSON.stringify(results, null, 2));
   await send("Browser.close");
+} catch (error) {
+  console.error("Finance browser check failed:", error.message);
+  console.error("Browser errors:", JSON.stringify(browserErrors, null, 2));
+  throw error;
 } finally {
   if (socket.readyState === WebSocket.OPEN) socket.close();
   if (!browserProcess.killed) browserProcess.kill();

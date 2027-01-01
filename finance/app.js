@@ -133,6 +133,12 @@ function shiftMonth(month, amount) {
   return toISO(new Date(year, monthNumber - 1 + amount, 1)).slice(0, 7);
 }
 
+function addDaysISO(value, days) {
+  const date = fromISO(value);
+  date.setDate(date.getDate() + days);
+  return toISO(date);
+}
+
 function monthLabel(month) {
   const [year, monthNumber] = month.split("-").map(Number);
   return `${year}年${monthNumber}月`;
@@ -203,11 +209,14 @@ function defaultState() {
       monthlyBudget: 5000,
       openingBalance: 0,
       investmentValue: 0,
+      unlistedInvestmentValue: 0,
       balanceConfigured: false,
       balanceCalibratedAt: "",
       balancePromptDismissed: false
     },
-    transactions: []
+    transactions: [],
+    funds: [],
+    recurringPlans: []
   };
 }
 
@@ -221,11 +230,19 @@ function normalizeState(raw) {
   const fallback = defaultState();
   if (!raw || typeof raw !== "object") return fallback;
   const migrated = migrateState(raw);
+  const funds = Array.isArray(migrated.funds) ? migrated.funds : [];
+  const recurringPlans = Array.isArray(migrated.recurringPlans) ? migrated.recurringPlans : [];
+  const settings = { ...fallback.settings, ...(migrated.settings || {}) };
+  if (migrated.settings?.unlistedInvestmentValue == null) {
+    settings.unlistedInvestmentValue = funds.length ? 0 : numberValue(settings.investmentValue);
+  }
   return {
     version: APP_VERSION,
     meta: { ...fallback.meta, ...(migrated.meta || {}) },
-    settings: { ...fallback.settings, ...(migrated.settings || {}) },
-    transactions: Array.isArray(migrated.transactions) ? migrated.transactions : []
+    settings,
+    transactions: Array.isArray(migrated.transactions) ? migrated.transactions : [],
+    funds,
+    recurringPlans
   };
 }
 
@@ -445,6 +462,21 @@ function totalsFor(items) {
   return { income, expense, invest, redeem, balance: income - expense };
 }
 
+function fundsMarketValue(funds = state.funds || []) {
+  return funds.reduce(
+    (total, fund) => total + numberValue(fund.shares) * numberValue(fund.nav),
+    0
+  );
+}
+
+function recalculateInvestmentValue() {
+  const trackedFundsValue = fundsMarketValue();
+  const unlisted = Math.max(numberValue(state.settings.unlistedInvestmentValue), 0);
+  state.settings.investmentValue =
+    Math.round((trackedFundsValue + unlisted) * 100) / 100;
+  return state.settings.investmentValue;
+}
+
 function currentTotalBalance() {
   return balanceSummary().total;
 }
@@ -469,6 +501,168 @@ function balanceSummary() {
     total: cash + investment,
     current: cash + investment
   };
+}
+
+async function fetchFundNav(code) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    const timeout = window.setTimeout(() => {
+      script.remove();
+      reject(new Error("Fund request timeout"));
+    }, 15000);
+    script.src = `https://fund.eastmoney.com/pingzhongdata/${encodeURIComponent(code)}.js?rt=${Date.now()}`;
+    script.async = true;
+    script.onload = () => {
+      window.clearTimeout(timeout);
+      const trend = Array.isArray(window.Data_netWorthTrend) ? window.Data_netWorthTrend : [];
+      const latest = trend.at(-1);
+      const nav = numberValue(latest?.y);
+      const name = window.fS_name;
+      script.remove();
+      if (!nav) {
+        reject(new Error("Fund data unavailable"));
+        return;
+      }
+      const navDate = latest?.x
+        ? new Date(latest.x).toLocaleDateString("sv-SE")
+        : todayISO();
+      window.Data_netWorthTrend = undefined;
+      window.fS_name = undefined;
+      resolve({
+        code: String(code),
+        name: name || `基金 ${code}`,
+        nav,
+        navDate,
+        change: numberValue(latest?.equityReturn)
+      });
+    };
+    script.onerror = () => {
+      window.clearTimeout(timeout);
+      script.remove();
+      reject(new Error("Fund request failed"));
+    };
+    document.head.appendChild(script);
+  });
+}
+
+async function syncFunds({ silent = false } = {}) {
+  if (!state.funds.length) {
+    if (!silent) {
+      showToast("还没有添加基金持仓");
+      openFundManagerModal();
+    }
+    return 0;
+  }
+  let updated = 0;
+  for (const fund of state.funds) {
+    try {
+      const result = await fetchFundNav(fund.code);
+      Object.assign(fund, result, { updatedAt: new Date().toISOString() });
+      updated += 1;
+    } catch {
+      // Keep the last successfully saved NAV when a public source is temporarily unavailable.
+    }
+  }
+  if (updated) {
+    recalculateInvestmentValue();
+    saveState();
+    render();
+  }
+  if (!silent) {
+    showToast(updated ? `已更新 ${updated} 只基金净值` : "暂时无法获取基金净值，已保留上次数值");
+  }
+  return updated;
+}
+
+function frequencyLabel(plan) {
+  if (plan.frequency === "daily") return "每天";
+  if (plan.frequency === "weekly") {
+    return `每周${["日", "一", "二", "三", "四", "五", "六"][numberValue(plan.weeklyDay) % 7]}`;
+  }
+  return `每月 ${Math.max(numberValue(plan.monthlyDay, 1), 1)} 日`;
+}
+
+function firstPlanDate(plan, startDate) {
+  if (plan.frequency === "daily") return startDate;
+  if (plan.frequency === "weekly") {
+    const start = fromISO(startDate);
+    const target = numberValue(plan.weeklyDay, 1) % 7;
+    const offset = (target - start.getDay() + 7) % 7;
+    return addDaysISO(startDate, offset);
+  }
+  const [year, month] = startDate.split("-").map(Number);
+  const day = clamp(numberValue(plan.monthlyDay, 1), 1, 28);
+  let candidate = `${year}-${pad(month)}-${pad(day)}`;
+  if (candidate < startDate) {
+    const next = new Date(year, month, 1);
+    candidate = `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(day)}`;
+  }
+  return candidate;
+}
+
+function advancePlanDate(plan, dueDate) {
+  if (plan.frequency === "daily") return addDaysISO(dueDate, 1);
+  if (plan.frequency === "weekly") return addDaysISO(dueDate, 7);
+  const [year, month] = dueDate.split("-").map(Number);
+  const next = new Date(year, month, 1);
+  return `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(clamp(numberValue(plan.monthlyDay, 1), 1, 28))}`;
+}
+
+function processDueRecurringPlans({ silent = false } = {}) {
+  const today = todayISO();
+  let processed = 0;
+  let transferred = 0;
+  state.recurringPlans
+    .filter((plan) => plan.enabled !== false)
+    .forEach((plan) => {
+      let guard = 0;
+      while (plan.nextDate && plan.nextDate <= today && guard < 400) {
+        const dueDate = plan.nextDate;
+        const duplicate = state.transactions.some(
+          (item) => item.recurringPlanId === plan.id && item.date === dueDate
+        );
+        if (!duplicate) {
+          const amount = Math.max(numberValue(plan.amount), 0);
+          const fund = state.funds.find((item) => item.id === plan.fundId);
+          let units = 0;
+          if (fund && numberValue(fund.nav) > 0) {
+            units = Math.round((amount / numberValue(fund.nav)) * 10000) / 10000;
+            fund.shares = Math.round((numberValue(fund.shares) + units) * 10000) / 10000;
+            fund.updatedAt = new Date().toISOString();
+          } else {
+            state.settings.unlistedInvestmentValue =
+              Math.round((numberValue(state.settings.unlistedInvestmentValue) + amount) * 100) / 100;
+          }
+          state.transactions.push({
+            id: uid(),
+            type: "invest",
+            amount,
+            account: plan.account || "bank",
+            date: dueDate,
+            time: "09:00",
+            note: `定投 · ${plan.name}`,
+            recurringPlanId: plan.id,
+            fundId: plan.fundId || "",
+            units,
+            createdAt: new Date().toISOString()
+          });
+          processed += 1;
+          transferred += amount;
+        }
+        plan.lastRunDate = dueDate;
+        plan.nextDate = advancePlanDate(plan, dueDate);
+        guard += 1;
+      }
+    });
+  if (processed) {
+    recalculateInvestmentValue();
+    saveState();
+    render();
+    if (!silent) {
+      showToast(`已自动补记 ${processed} 笔定投，共 ${formatMoney(transferred)}`);
+    }
+  }
+  return { processed, transferred };
 }
 
 function sortedTransactions(items) {
@@ -604,15 +798,15 @@ function renderTxRow(item, compact = false) {
       ${renderCategoryIcon(category, "fin-icon-22")}
       <div class="tx-copy">
         <div class="tx-title">${escapeHTML(item.note || category.name)}</div>
-        <div class="tx-meta">${escapeHTML(category.name)} · ${escapeHTML(accountName(item.account))} · ${escapeHTML(item.time || "未记时间")}</div>
+        <div class="tx-meta">${escapeHTML(category.name)} · ${escapeHTML(accountName(item.account))} · ${escapeHTML(item.time || "未记时间")}${item.recurringPlanId ? " · 自动定投" : ""}</div>
       </div>
       <div class="tx-amount ${isTransfer ? "transfer" : item.type}">${isTransfer ? formatMoney(item.amount) : signedMoney(item.type, item.amount)}</div>
       ${
-        compact
+        compact || item.recurringPlanId
           ? ""
           : `
             <div class="tx-actions">
-              <button class="icon-action" data-action="edit-tx" data-id="${item.id}" aria-label="编辑">${icon("edit")}</button>
+              ${isTransfer ? "" : `<button class="icon-action" data-action="edit-tx" data-id="${item.id}" aria-label="编辑">${icon("edit")}</button>`}
               <button class="icon-action danger" data-action="delete-tx" data-id="${item.id}" aria-label="删除">${icon("trash")}</button>
             </div>
           `
@@ -728,6 +922,8 @@ function renderHome() {
           <div class="investment-quick">
             <button class="fin-btn fin-btn-secondary fin-btn-sm" data-action="open-transfer" data-direction="invest">${icon("trending-up")}定投 / 转入投资</button>
             <button class="fin-btn fin-btn-secondary fin-btn-sm" data-action="open-transfer" data-direction="redeem" ${balance.investment <= 0 ? "disabled" : ""}>${icon("wallet")}赎回转回</button>
+            <button class="fin-btn fin-btn-secondary fin-btn-sm" data-action="open-funds">${icon("rotate-ccw")}基金自动净值</button>
+            <button class="fin-btn fin-btn-secondary fin-btn-sm" data-action="open-plans">${icon("calendar")}定投计划</button>
           </div>
         </section>
         <section class="fin-panel">
@@ -997,6 +1193,8 @@ function renderSettings() {
             <button class="fin-btn fin-btn-primary" data-action="open-balance">${icon("edit")}校准余额与基金</button>
             <button class="fin-btn fin-btn-secondary" data-action="open-transfer" data-direction="invest">${icon("trending-up")}定投转入</button>
             <button class="fin-btn fin-btn-secondary" data-action="open-transfer" data-direction="redeem" ${balance.investment <= 0 ? "disabled" : ""}>${icon("wallet")}赎回转回</button>
+            <button class="fin-btn fin-btn-secondary" data-action="open-funds">${icon("rotate-ccw")}基金管理</button>
+            <button class="fin-btn fin-btn-secondary" data-action="open-plans">${icon("calendar")}定投计划</button>
           </div>
         </div>
       </section>
@@ -1234,6 +1432,21 @@ function openTransferModal(direction = "invest") {
   const isInvest = direction === "invest";
   const balance = balanceSummary();
   const now = new Date();
+  const fundOptions = isInvest
+    ? [
+        '<option value="">暂不指定基金（计入其他投资）</option>',
+        ...state.funds.map(
+          (fund) => `<option value="${fund.id}">${escapeHTML(fund.name || fund.code)}</option>`
+        )
+      ].join("")
+    : [
+        ...(numberValue(state.settings.unlistedInvestmentValue) > 0
+          ? ['<option value="unlisted">其他投资</option>']
+          : []),
+        ...state.funds.map(
+          (fund) => `<option value="${fund.id}">${escapeHTML(fund.name || fund.code)}</option>`
+        )
+      ].join("");
   openModal({
     eyebrow: isInvest ? "资产转移" : "资产转移",
     title: isInvest ? "定投 / 转入投资" : "基金赎回 / 转回余额",
@@ -1263,6 +1476,11 @@ function openTransferModal(direction = "invest") {
             <div class="account-picker" id="transfer-account-picker">${renderAccountChoices("bank")}</div>
             <input type="hidden" name="account" id="transfer-account" value="bank" />
           </div>
+          <div class="field span-2">
+            <label for="transfer-fund">${isInvest ? "买入基金（可选）" : "赎回来源"}</label>
+            <select id="transfer-fund" name="fundId" ${isInvest ? "" : "required"}>${fundOptions}</select>
+            <span class="field-help">${isInvest ? "选择具体基金会按最新净值估算新增份额；不选则计入其他投资。" : "选择要赎回的基金；其他投资可计入手动维护的投资市值。"}</span>
+          </div>
           <div class="field">
             <div class="label-line">
               <label for="transfer-date">日期</label>
@@ -1288,6 +1506,146 @@ function openTransferModal(direction = "invest") {
     `
   });
   startTransactionClock();
+}
+
+function openFundManagerModal() {
+  const funds = state.funds || [];
+  const fundsValue = fundsMarketValue(funds);
+  openModal({
+    eyebrow: "基金自动净值",
+    title: "管理基金持仓",
+    description: "填写基金代码和持有份额，打开简账时会自动获取最新单位净值并更新市值。",
+    body: `
+      <div class="fund-total-box">
+        <span>已管理基金市值</span>
+        <strong>${formatMoney(fundsValue)}</strong>
+        <small>净值来自公开数据源，仅供记账参考</small>
+      </div>
+      <div class="fund-list">
+        ${
+          funds.length
+            ? funds
+                .map(
+                  (fund) => `
+                    <div class="fund-row">
+                      <div class="fund-copy">
+                        <strong>${escapeHTML(fund.name || `基金 ${fund.code}`)}</strong>
+                        <span>${escapeHTML(fund.code)} · ${numberValue(fund.shares).toFixed(2)} 份 · 净值 ${numberValue(fund.nav).toFixed(4)}${fund.navDate ? `（${escapeHTML(fund.navDate)}）` : ""}</span>
+                      </div>
+                      <strong class="fund-value">${formatMoney(numberValue(fund.shares) * numberValue(fund.nav))}</strong>
+                      <button class="icon-action danger" type="button" data-action="delete-fund" data-id="${fund.id}" aria-label="删除基金">${icon("trash")}</button>
+                    </div>
+                  `
+                )
+                .join("")
+            : '<div class="fund-empty">还没有基金持仓，可以在下面添加一只。</div>'
+        }
+      </div>
+      <form id="fund-form">
+        <div class="form-grid" style="margin-top:15px">
+          <div class="field">
+            <label for="fund-code">基金代码</label>
+            <input id="fund-code" name="code" type="text" inputmode="numeric" pattern="\\d{6}" maxlength="6" placeholder="例如 001186" required />
+          </div>
+          <div class="field">
+            <label for="fund-shares">持有份额</label>
+            <input id="fund-shares" name="shares" type="number" inputmode="decimal" min="0.0001" max="999999999" step="0.0001" placeholder="持仓页面显示的份额" required />
+          </div>
+        </div>
+        <div class="modal-footer form-modal-footer">
+          <button class="fin-btn fin-btn-secondary" type="button" data-action="refresh-funds">${icon("rotate-ccw")}刷新净值</button>
+          <button class="fin-btn fin-btn-primary" type="submit">${icon("plus")}添加基金</button>
+        </div>
+      </form>
+    `
+  });
+}
+
+function openPlanManagerModal() {
+  const plans = state.recurringPlans || [];
+  const fundOptions = [
+    '<option value="">不指定基金（计入其他投资）</option>',
+    ...state.funds.map(
+      (fund) => `<option value="${fund.id}">${escapeHTML(fund.name || fund.code)}</option>`
+    )
+  ].join("");
+  const accountOptions = ACCOUNTS.map(
+    (account) => `<option value="${account.id}" ${account.id === "bank" ? "selected" : ""}>${escapeHTML(account.name)}</option>`
+  ).join("");
+  openModal({
+    eyebrow: "自动定投",
+    title: "定投计划",
+    description: "设置一次即可。到期后打开简账会自动从可用余额转入投资资产，并补记错过的日期。",
+    body: `
+      <div class="plan-list">
+        ${
+          plans.length
+            ? plans
+                .map((plan) => {
+                  const fund = state.funds.find((item) => item.id === plan.fundId);
+                  return `
+                    <div class="plan-row">
+                      <div class="plan-copy">
+                        <strong>${escapeHTML(plan.name)} · ${formatMoney(plan.amount)}</strong>
+                        <span>${escapeHTML(frequencyLabel(plan))} · 下次 ${escapeHTML(plan.nextDate || "待计算")}${fund ? ` · ${escapeHTML(fund.name || fund.code)}` : ""}</span>
+                      </div>
+                      <button class="icon-action danger" type="button" data-action="delete-plan" data-id="${plan.id}" aria-label="删除计划">${icon("trash")}</button>
+                    </div>
+                  `;
+                })
+                .join("")
+            : '<div class="fund-empty">还没有定投计划。添加后不需要每天手动记。</div>'
+        }
+      </div>
+      <form id="plan-form">
+        <div class="form-grid" style="margin-top:15px">
+          <div class="field span-2">
+            <label for="plan-name">计划名称</label>
+            <input id="plan-name" name="name" type="text" maxlength="30" value="基金定投" required />
+          </div>
+          <div class="field">
+            <label for="plan-amount">每次金额</label>
+            <div class="input-unit"><input id="plan-amount" name="amount" type="number" min="0.01" max="99999999" step="0.01" placeholder="100" required /><span>元</span></div>
+          </div>
+          <div class="field">
+            <label for="plan-frequency">频率</label>
+            <select id="plan-frequency" name="frequency">
+              <option value="daily">每天</option>
+              <option value="weekly">每周</option>
+              <option value="monthly" selected>每月</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="plan-weekly-day">每周执行日</label>
+            <select id="plan-weekly-day" name="weeklyDay">
+              ${["一", "二", "三", "四", "五", "六", "日"].map((day, index) => `<option value="${index + 1}">周${day}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field">
+            <label for="plan-monthly-day">每月执行日</label>
+            <div class="input-unit"><input id="plan-monthly-day" name="monthlyDay" type="number" min="1" max="28" step="1" value="1" required /><span>日</span></div>
+          </div>
+          <div class="field">
+            <label for="plan-fund">买入基金</label>
+            <select id="plan-fund" name="fundId">${fundOptions}</select>
+          </div>
+          <div class="field">
+            <label for="plan-account">资金来源账户</label>
+            <select id="plan-account" name="account">${accountOptions}</select>
+          </div>
+          <div class="field span-2">
+            <label for="plan-start">开始日期</label>
+            <input id="plan-start" name="startDate" type="date" value="${todayISO()}" required />
+            <span class="field-help">选择“每天”时忽略每周/每月执行日；选择每周或每月时按对应日期自动补记。</span>
+          </div>
+        </div>
+        <div class="modal-footer form-modal-footer">
+          <button class="fin-btn fin-btn-secondary" type="button" data-action="close-modal">关闭</button>
+          <button class="fin-btn fin-btn-primary" type="submit">${icon("check")}保存定投计划</button>
+        </div>
+      </form>
+    `
+  });
 }
 
 function openTransactionModal({ type = "expense", category = null, id = null } = {}) {
@@ -1395,12 +1753,40 @@ function showToast(message, action = null) {
 function deleteTransaction(id) {
   const index = state.transactions.findIndex((item) => item.id === id);
   if (index === -1) return;
+  const assetSnapshot = JSON.parse(
+    JSON.stringify({ settings: state.settings, funds: state.funds })
+  );
   const [removed] = state.transactions.splice(index, 1);
+  if (removed.type === "invest" || removed.type === "redeem") {
+    const fund = removed.fundId
+      ? state.funds.find((item) => item.id === removed.fundId)
+      : null;
+    if (fund) {
+      const units =
+        numberValue(removed.units) ||
+        (numberValue(fund.nav) ? numberValue(removed.amount) / numberValue(fund.nav) : 0);
+      fund.shares =
+        removed.type === "invest"
+          ? Math.max(Math.round((numberValue(fund.shares) - units) * 10000) / 10000, 0)
+          : Math.round((numberValue(fund.shares) + units) * 10000) / 10000;
+    } else if (removed.type === "invest") {
+      state.settings.unlistedInvestmentValue = Math.max(
+        numberValue(state.settings.unlistedInvestmentValue) - numberValue(removed.amount),
+        0
+      );
+    } else {
+      state.settings.unlistedInvestmentValue =
+        numberValue(state.settings.unlistedInvestmentValue) + numberValue(removed.amount);
+    }
+    recalculateInvestmentValue();
+  }
   saveState();
   render();
   showToast("已删除这笔账单", {
     label: "撤销",
     callback: () => {
+      state.settings = assetSnapshot.settings;
+      state.funds = assetSnapshot.funds;
       state.transactions.splice(index, 0, removed);
       saveState();
       render();
@@ -1640,6 +2026,47 @@ document.addEventListener("click", (event) => {
     openTransferModal(target.dataset.direction || "invest");
     return;
   }
+  if (action === "open-funds") {
+    openFundManagerModal();
+    return;
+  }
+  if (action === "open-plans") {
+    openPlanManagerModal();
+    return;
+  }
+  if (action === "refresh-funds") {
+    syncFunds().then(() => openFundManagerModal());
+    return;
+  }
+  if (action === "delete-fund") {
+    const fund = state.funds.find((item) => item.id === target.dataset.id);
+    if (fund) {
+      state.settings.unlistedInvestmentValue =
+        Math.round(
+          (numberValue(state.settings.unlistedInvestmentValue) +
+            numberValue(fund.shares) * numberValue(fund.nav)) *
+            100
+        ) / 100;
+      state.funds = state.funds.filter((item) => item.id !== fund.id);
+      state.recurringPlans.forEach((plan) => {
+        if (plan.fundId === fund.id) plan.fundId = "";
+      });
+      recalculateInvestmentValue();
+      saveState();
+      render();
+      openFundManagerModal();
+      showToast("已移除基金跟踪，对应市值转入其他投资");
+    }
+    return;
+  }
+  if (action === "delete-plan") {
+    state.recurringPlans = state.recurringPlans.filter((plan) => plan.id !== target.dataset.id);
+    saveState();
+    render();
+    openPlanManagerModal();
+    showToast("定投计划已删除，过去已生成的账单仍保留");
+    return;
+  }
   if (action === "export-data") {
     exportData();
     return;
@@ -1705,7 +2132,16 @@ document.addEventListener("submit", (event) => {
       allTime.income + allTime.redeem - allTime.expense - allTime.invest;
     state.settings.openingBalance =
       Math.round((desiredCash - cashMovementWithoutOpening) * 100) / 100;
-    state.settings.investmentValue = Math.round(desiredInvestment * 100) / 100;
+    const trackedFundsValue = fundsMarketValue();
+    if (state.funds.length && desiredInvestment + 0.001 < trackedFundsValue) {
+      showToast(`投资资产不能低于已管理基金当前市值 ${formatMoney(trackedFundsValue)}`);
+      return;
+    }
+    state.settings.unlistedInvestmentValue =
+      state.funds.length
+        ? Math.round((desiredInvestment - trackedFundsValue) * 100) / 100
+        : Math.round(desiredInvestment * 100) / 100;
+    recalculateInvestmentValue();
     state.settings.balanceConfigured = true;
     state.settings.balancePromptDismissed = true;
     state.settings.balanceCalibratedAt = new Date().toISOString();
@@ -1723,12 +2159,118 @@ document.addEventListener("submit", (event) => {
     }
     return;
   }
+  if (formId === "fund-form") {
+    const code = String(data.code || "").trim();
+    const shares = clamp(numberValue(data.shares), 0.0001, 999999999);
+    if (!/^\d{6}$/.test(code)) {
+      showToast("请输入 6 位基金代码");
+      return;
+    }
+    fetchFundNav(code)
+      .then((fundData) => {
+        const existing = state.funds.find((fund) => fund.code === code);
+        const oldValue = existing
+          ? numberValue(existing.shares) * numberValue(existing.nav)
+          : 0;
+        if (existing) {
+          state.settings.unlistedInvestmentValue =
+            numberValue(state.settings.unlistedInvestmentValue) + oldValue;
+          Object.assign(existing, fundData, {
+            shares,
+            updatedAt: new Date().toISOString()
+          });
+        } else {
+          state.funds.push({
+            id: uid(),
+            ...fundData,
+            shares,
+            updatedAt: new Date().toISOString()
+          });
+        }
+        const newValue = shares * fundData.nav;
+        state.settings.unlistedInvestmentValue = Math.max(
+          Math.round((numberValue(state.settings.unlistedInvestmentValue) - newValue) * 100) / 100,
+          0
+        );
+        recalculateInvestmentValue();
+        saveState();
+        render();
+        closeModal();
+        openFundManagerModal();
+        showToast(`已添加 ${fundData.name}，最新净值 ${fundData.nav.toFixed(4)}`);
+      })
+      .catch(() => {
+        showToast("暂时无法获取这只基金的净值，请检查基金代码或稍后再试");
+      });
+    return;
+  }
+  if (formId === "plan-form") {
+    const frequency = ["daily", "weekly", "monthly"].includes(data.frequency)
+      ? data.frequency
+      : "monthly";
+    const plan = {
+      id: uid(),
+      name: String(data.name || "").trim() || "基金定投",
+      amount: Math.round(clamp(numberValue(data.amount), 0.01, 99999999) * 100) / 100,
+      frequency,
+      weeklyDay: clamp(numberValue(data.weeklyDay, 1), 1, 7),
+      monthlyDay: clamp(numberValue(data.monthlyDay, 1), 1, 28),
+      fundId: state.funds.some((fund) => fund.id === data.fundId) ? data.fundId : "",
+      account: ACCOUNTS.some((account) => account.id === data.account) ? data.account : "bank",
+      startDate: data.startDate || todayISO(),
+      enabled: true,
+      createdAt: new Date().toISOString()
+    };
+    plan.nextDate = firstPlanDate(plan, plan.startDate);
+    state.recurringPlans.push(plan);
+    saveState();
+    closeModal();
+    const dueResult = processDueRecurringPlans({ silent: true });
+    render();
+    showToast(
+      dueResult.processed
+        ? `定投计划已保存，并自动补记 ${dueResult.processed} 笔`
+        : `定投计划已保存，下次执行日 ${plan.nextDate}`
+    );
+    return;
+  }
   if (formId === "transfer-form") {
     const direction = data.direction === "redeem" ? "redeem" : "invest";
     const amount = Math.round(clamp(numberValue(data.amount), 0.01, 99999999) * 100) / 100;
-    if (direction === "redeem" && amount > numberValue(state.settings.investmentValue) + 0.001) {
-      showToast("赎回金额不能超过当前投资资产市值");
-      return;
+    const selectedFund =
+      data.fundId && data.fundId !== "unlisted"
+        ? state.funds.find((fund) => fund.id === data.fundId)
+        : null;
+    let units = 0;
+    if (direction === "invest") {
+      if (selectedFund && numberValue(selectedFund.nav) > 0) {
+        units = Math.round((amount / numberValue(selectedFund.nav)) * 10000) / 10000;
+        selectedFund.shares =
+          Math.round((numberValue(selectedFund.shares) + units) * 10000) / 10000;
+        selectedFund.updatedAt = new Date().toISOString();
+      } else {
+        state.settings.unlistedInvestmentValue =
+          Math.round((numberValue(state.settings.unlistedInvestmentValue) + amount) * 100) / 100;
+      }
+    } else if (selectedFund) {
+      const available = numberValue(selectedFund.shares) * numberValue(selectedFund.nav);
+      if (amount > available + 0.001) {
+        showToast(`该基金可赎回市值只有 ${formatMoney(available)}`);
+        return;
+      }
+      units = Math.round((amount / numberValue(selectedFund.nav)) * 10000) / 10000;
+      selectedFund.shares = Math.max(
+        Math.round((numberValue(selectedFund.shares) - units) * 10000) / 10000,
+        0
+      );
+      selectedFund.updatedAt = new Date().toISOString();
+    } else {
+      if (amount > numberValue(state.settings.unlistedInvestmentValue) + 0.001) {
+        showToast("其他投资市值不足，无法赎回这笔金额");
+        return;
+      }
+      state.settings.unlistedInvestmentValue =
+        Math.round((numberValue(state.settings.unlistedInvestmentValue) - amount) * 100) / 100;
     }
     const now = new Date();
     const useCurrentDate = form.dataset.dateManual !== "true";
@@ -1741,13 +2283,12 @@ document.addEventListener("submit", (event) => {
       date: useCurrentDate ? toISO(now) : data.date || todayISO(),
       time: useCurrentTime ? currentTimeValue(now) : data.time || "",
       note: String(data.note || "").trim() || (direction === "invest" ? "基金定投" : "基金赎回"),
+      fundId: selectedFund?.id || "",
+      units,
       createdAt: new Date().toISOString()
     };
     state.transactions.push(item);
-    state.settings.investmentValue =
-      direction === "invest"
-        ? numberValue(state.settings.investmentValue) + amount
-        : Math.max(numberValue(state.settings.investmentValue) - amount, 0);
+    recalculateInvestmentValue();
     activeMonth = monthFromISO(item.date);
     saveState();
     closeModal();
@@ -1862,6 +2403,20 @@ if ("serviceWorker" in navigator) {
 }
 
 render();
+const startupDue = processDueRecurringPlans({ silent: true });
+if (startupDue.processed) {
+  window.setTimeout(
+    () => showToast(`已自动补记 ${startupDue.processed} 笔定投，共 ${formatMoney(startupDue.transferred)}`),
+    240
+  );
+}
+const latestFundUpdate = Math.max(
+  ...state.funds.map((fund) => Date.parse(fund.updatedAt || "") || 0),
+  0
+);
+if (state.funds.length && Date.now() - latestFundUpdate > 6 * 60 * 60 * 1000) {
+  window.setTimeout(() => syncFunds({ silent: true }), 600);
+}
 if (backupStatus.restored) {
   window.setTimeout(() => showToast("主存储异常，已从本机备份恢复账单"), 220);
 }
