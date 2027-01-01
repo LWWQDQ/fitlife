@@ -186,13 +186,24 @@ try {
   results.screenshots.push("finance-02-add-expense-desktop.png");
   results.checks.transactionModalNoOverflow = await evaluate(`(() => {
     const modal = document.querySelector(".fin-modal");
-    return modal.scrollWidth <= modal.clientWidth + 1;
+    const form = document.querySelector("#transaction-form");
+    return modal.scrollWidth <= modal.clientWidth + 1 &&
+      form.dataset.dateManual === "false" &&
+      form.dataset.timeManual === "false" &&
+      Boolean(form.elements.date.value) &&
+      /^\\d{2}:\\d{2}$/.test(form.elements.time.value);
   })()`);
   await evaluate('document.querySelector("#transaction-form button[type=submit]").click()');
   await waitFor('!document.querySelector("#transaction-form")');
   results.checks.addExpense = await evaluate(`(() => {
     const item = JSON.parse(localStorage.getItem("jianzhang-data-v1")).transactions.find((tx) => tx.note === "午饭");
     return item && item.type === "expense" && item.amount === 38.5 && item.category === "food" && item.account === "alipay";
+  })()`);
+  results.checks.autoCurrentDateAndTime = await evaluate(`(() => {
+    const item = JSON.parse(localStorage.getItem("jianzhang-data-v1")).transactions.find((tx) => tx.note === "午饭");
+    const now = new Date();
+    const today = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
+    return item.date === today && /^\\d{2}:\\d{2}$/.test(item.time);
   })()`);
   results.checks.balanceUpdatesAfterExpense = await evaluate(
     'document.querySelector(".summary-balance strong").innerText.includes("9,961.50")'
@@ -336,7 +347,7 @@ try {
     'Promise.race([navigator.serviceWorker.ready.then((registration) => Boolean(registration.active)), new Promise((resolve) => setTimeout(() => resolve(false), 5000))])'
   );
   results.checks.shellCacheReady = await evaluate(
-    'caches.keys().then((keys) => keys.includes("jianzhang-shell-v2"))'
+    'caches.keys().then((keys) => keys.includes("jianzhang-shell-v3"))'
   );
   results.checks.manifestLinked = await evaluate(
     'Boolean(document.querySelector(\'link[rel="manifest"]\'))'

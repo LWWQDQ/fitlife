@@ -1351,6 +1351,27 @@ svg {
   line-height: 1.5;
 }
 
+.label-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inline-action {
+  padding: 1px 0;
+  border: 0;
+  color: var(--brand);
+  background: transparent;
+  cursor: pointer;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.inline-action:hover {
+  color: var(--brand-strong);
+}
+
 .budget-preview {
   display: flex;
   align-items: center;

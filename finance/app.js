@@ -386,6 +386,7 @@ let billSearch = "";
 let deferredInstallPrompt = null;
 let toastAction = null;
 let toastTimer = null;
+let transactionClockTimer = null;
 
 function saveState() {
   state.meta = { ...(state.meta || {}), updatedAt: new Date().toISOString() };
@@ -1091,6 +1092,8 @@ function openModal({ eyebrow = "", title, description = "", body, footer = "", l
 }
 
 function closeModal() {
+  window.clearInterval(transactionClockTimer);
+  transactionClockTimer = null;
   document.getElementById("modal-root").innerHTML = "";
   document.body.classList.remove("fin-modal-root-open");
 }
@@ -1125,7 +1128,30 @@ function renderAccountChoices(selectedId) {
 }
 
 function defaultTransactionDate() {
-  return activeMonth === currentMonth() ? todayISO() : `${activeMonth}-01`;
+  return todayISO();
+}
+
+function currentTimeValue(date = new Date()) {
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function updateAutoTransactionTime(form, { force = false } = {}) {
+  if (!form) return;
+  const now = new Date();
+  if (force || form.dataset.dateManual !== "true") {
+    form.elements.date.value = toISO(now);
+  }
+  if (force || form.dataset.timeManual !== "true") {
+    form.elements.time.value = currentTimeValue(now);
+  }
+}
+
+function startTransactionClock() {
+  window.clearInterval(transactionClockTimer);
+  transactionClockTimer = window.setInterval(() => {
+    const form = document.getElementById("transaction-form");
+    if (form) updateAutoTransactionTime(form);
+  }, 30000);
 }
 
 function openBalanceModal({ firstRun = false } = {}) {
@@ -1161,7 +1187,7 @@ function openTransactionModal({ type = "expense", category = null, id = null } =
   const tx = existing || {
     amount: "",
     date: defaultTransactionDate(),
-    time: new Date().toTimeString().slice(0, 5),
+    time: currentTimeValue(),
     note: ""
   };
   openModal({
@@ -1169,7 +1195,7 @@ function openTransactionModal({ type = "expense", category = null, id = null } =
     title: existing ? "编辑这笔记录" : txType === "income" ? "记一笔收入" : "记一笔支出",
     description: "金额是必填项，其余内容可以按需要补充。",
     body: `
-      <form id="transaction-form">
+      <form id="transaction-form" data-date-manual="${existing ? "true" : "false"}" data-time-manual="${existing ? "true" : "false"}">
         <input type="hidden" name="id" value="${existing?.id || ""}" />
         <input type="hidden" name="type" id="tx-type" value="${txType}" />
         <input type="hidden" name="category" id="tx-category" value="${selectedCategory}" />
@@ -1196,12 +1222,18 @@ function openTransactionModal({ type = "expense", category = null, id = null } =
             <div class="account-picker" id="tx-account-picker">${renderAccountChoices(selectedAccount)}</div>
           </div>
           <div class="field">
-            <label for="tx-date">日期</label>
+            <div class="label-line">
+              <label for="tx-date">日期</label>
+              <button class="inline-action" type="button" data-action="use-current-time">${existing ? "改为现在" : "自动时间"}</button>
+            </div>
             <input id="tx-date" name="date" type="date" value="${escapeHTML(tx.date)}" required />
           </div>
           <div class="field">
             <label for="tx-time">时间</label>
             <input id="tx-time" name="time" type="time" value="${escapeHTML(tx.time || "")}" />
+          </div>
+          <div class="field span-2">
+            <span class="field-help">${existing ? "编辑旧账单时默认保留原时间；点击“改为现在”可校准为手机当前时间。" : "日期和时间会自动读取手机当前时间，保存时会再次校准；手动修改后则按填写内容保存。"}</span>
           </div>
           <div class="field span-2">
             <label for="tx-note">备注（选填）</label>
@@ -1215,6 +1247,7 @@ function openTransactionModal({ type = "expense", category = null, id = null } =
       </form>
     `
   });
+  if (!existing) startTransactionClock();
 }
 
 function selectTransactionType(type) {
@@ -1464,6 +1497,16 @@ document.addEventListener("click", (event) => {
     form.querySelectorAll(".account-choice").forEach((button) => button.classList.toggle("active", button === target));
     return;
   }
+  if (action === "use-current-time") {
+    const form = document.getElementById("transaction-form");
+    if (form) {
+      form.dataset.dateManual = "false";
+      form.dataset.timeManual = "false";
+      updateAutoTransactionTime(form, { force: true });
+      form.elements.amount.focus();
+    }
+    return;
+  }
   if (action === "quick-amount") {
     const input = document.getElementById("tx-amount");
     if (!input) return;
@@ -1552,14 +1595,17 @@ document.addEventListener("submit", (event) => {
     const existing = data.id ? state.transactions.find((item) => item.id === data.id) : null;
     const type = data.type === "income" ? "income" : "expense";
     const categories = CATEGORY_SETS[type];
+    const now = new Date();
+    const useCurrentDate = form.dataset.dateManual !== "true";
+    const useCurrentTime = form.dataset.timeManual !== "true";
     const item = {
       id: existing?.id || uid(),
       type,
       amount: Math.round(clamp(numberValue(data.amount), 0.01, 99999999) * 100) / 100,
       category: categories.some((category) => category.id === data.category) ? data.category : categories[0].id,
       account: ACCOUNTS.some((account) => account.id === data.account) ? data.account : "wechat",
-      date: data.date || todayISO(),
-      time: data.time || "",
+      date: useCurrentDate ? toISO(now) : data.date || todayISO(),
+      time: useCurrentTime ? currentTimeValue(now) : data.time || "",
       note: String(data.note || "").trim(),
       createdAt: existing?.createdAt || new Date().toISOString()
     };
@@ -1586,6 +1632,12 @@ document.addEventListener("input", (event) => {
   if (event.target.id === "bill-search") {
     billSearch = event.target.value;
     render();
+    return;
+  }
+  const form = event.target.form;
+  if (form?.getAttribute("id") === "transaction-form") {
+    if (event.target.name === "date") form.dataset.dateManual = "true";
+    if (event.target.name === "time") form.dataset.timeManual = "true";
   }
 });
 
