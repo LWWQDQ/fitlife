@@ -34,7 +34,8 @@ function getLanUrls() {
 createServer(async (request, response) => {
   try {
     const requestUrl = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
-    const pathname = decodeURIComponent(requestUrl.pathname === "/" ? "/index.html" : requestUrl.pathname);
+    let pathname = decodeURIComponent(requestUrl.pathname === "/" ? "/index.html" : requestUrl.pathname);
+    if (pathname.endsWith("/")) pathname += "index.html";
     const filePath = normalize(join(root, pathname));
 
     if (!filePath.startsWith(root)) {

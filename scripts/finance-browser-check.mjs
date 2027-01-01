@@ -1,0 +1,322 @@
+import { spawn } from "node:child_process";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const browserPath = [
+  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+].find((candidate) => existsSync(candidate));
+if (!browserPath) throw new Error("No Chromium browser found.");
+
+const port = 9550 + Math.floor(Math.random() * 150);
+const profileDir = join(tmpdir(), `jianzhang-browser-check-${Date.now()}`);
+const artifactsDir = resolve("artifacts");
+const baseUrl = process.env.JIANZHANG_URL || "http://localhost:4173/finance/";
+await mkdir(artifactsDir, { recursive: true });
+
+const browserProcess = spawn(
+  browserPath,
+  [
+    "--headless=new",
+    "--disable-gpu",
+    "--hide-scrollbars",
+    "--no-first-run",
+    "--no-default-browser-check",
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${profileDir}`,
+    "about:blank"
+  ],
+  { stdio: "ignore" }
+);
+
+const sleep = (milliseconds) => new Promise((resolvePromise) => setTimeout(resolvePromise, milliseconds));
+
+async function waitForJson(url, attempts = 60) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const response = await fetch(url);
+      if (response.ok) return await response.json();
+    } catch {}
+    await sleep(150);
+  }
+  throw new Error(`Timed out waiting for ${url}`);
+}
+
+const targets = await waitForJson(`http://127.0.0.1:${port}/json/list`);
+const pageTarget = targets.find((target) => target.type === "page");
+if (!pageTarget) throw new Error("No page target.");
+
+const socket = new WebSocket(pageTarget.webSocketDebuggerUrl);
+await new Promise((resolvePromise, reject) => {
+  socket.addEventListener("open", resolvePromise, { once: true });
+  socket.addEventListener("error", reject, { once: true });
+});
+
+let id = 0;
+const pending = new Map();
+const browserErrors = [];
+
+socket.addEventListener("message", (event) => {
+  const message = JSON.parse(event.data);
+  if (message.id) {
+    const entry = pending.get(message.id);
+    if (!entry) return;
+    pending.delete(message.id);
+    if (message.error) entry.reject(new Error(message.error.message));
+    else entry.resolve(message.result);
+    return;
+  }
+  if (message.method === "Runtime.exceptionThrown") {
+    browserErrors.push(message.params.exceptionDetails.text || "Runtime exception");
+  }
+  if (message.method === "Log.entryAdded" && message.params.entry.level === "error") {
+    browserErrors.push(message.params.entry.text);
+  }
+});
+
+function send(method, params = {}) {
+  id += 1;
+  return new Promise((resolvePromise, reject) => {
+    pending.set(id, { resolve: resolvePromise, reject });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+}
+
+async function evaluate(expression, awaitPromise = true) {
+  const result = await send("Runtime.evaluate", {
+    expression,
+    awaitPromise,
+    returnByValue: true
+  });
+  if (result.exceptionDetails) {
+    throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+  }
+  return result.result.value;
+}
+
+async function waitFor(expression, timeout = 6000) {
+  const started = Date.now();
+  while (Date.now() - started < timeout) {
+    try {
+      if (await evaluate(expression)) return;
+    } catch {}
+    await sleep(80);
+  }
+  throw new Error(`Timed out waiting for ${expression}`);
+}
+
+async function navigate(url) {
+  await send("Page.navigate", { url });
+  await sleep(200);
+  await waitFor('document.readyState !== "loading" && document.querySelector(".fin-page")');
+}
+
+async function reloadPage() {
+  await evaluate("window.__jianzhangReloadMarker = true");
+  await send("Page.reload", { ignoreCache: true });
+  await sleep(250);
+  await waitFor(
+    '!window.__jianzhangReloadMarker && document.readyState === "complete" && document.querySelector(".fin-page")'
+  );
+}
+
+async function screenshot(name) {
+  const result = await send("Page.captureScreenshot", {
+    format: "png",
+    captureBeyondViewport: false,
+    fromSurface: true
+  });
+  await writeFile(join(artifactsDir, name), Buffer.from(result.data, "base64"));
+}
+
+const results = {
+  browser: browserPath,
+  url: baseUrl,
+  checks: {},
+  errors: [],
+  screenshots: []
+};
+
+try {
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await send("Log.enable");
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1440,
+    height: 1000,
+    deviceScaleFactor: 1,
+    mobile: false
+  });
+  await navigate(baseUrl);
+  await waitFor('document.querySelector(".fin-summary-band")');
+  await sleep(220);
+  await screenshot("finance-01-home-empty-desktop.png");
+  results.screenshots.push("finance-01-home-empty-desktop.png");
+  results.checks.homeLoaded = await evaluate('document.body.innerText.includes("本月结余")');
+  results.checks.desktopNoOverflow = await evaluate(
+    "document.documentElement.scrollWidth <= window.innerWidth + 1"
+  );
+
+  await evaluate('document.querySelector(".quick-category[data-category=food]").click()');
+  await waitFor('document.querySelector("#transaction-form")');
+  await evaluate(`(() => {
+    const form = document.querySelector("#transaction-form");
+    form.elements.amount.value = "38.5";
+    form.elements.note.value = "午饭";
+    document.querySelector('[data-action=select-account][data-account=alipay]').click();
+  })()`);
+  await sleep(150);
+  await screenshot("finance-02-add-expense-desktop.png");
+  results.screenshots.push("finance-02-add-expense-desktop.png");
+  results.checks.transactionModalNoOverflow = await evaluate(`(() => {
+    const modal = document.querySelector(".fin-modal");
+    return modal.scrollWidth <= modal.clientWidth + 1;
+  })()`);
+  await evaluate('document.querySelector("#transaction-form button[type=submit]").click()');
+  await waitFor('!document.querySelector("#transaction-form")');
+  results.checks.addExpense = await evaluate(`(() => {
+    const item = JSON.parse(localStorage.getItem("jianzhang-data-v1")).transactions.find((tx) => tx.note === "午饭");
+    return item && item.type === "expense" && item.amount === 38.5 && item.category === "food" && item.account === "alipay";
+  })()`);
+
+  await evaluate('document.querySelector(".fin-page-head [data-action=add-tx][data-type=income]").click()');
+  await waitFor('document.querySelector("#transaction-form")');
+  await evaluate(`(() => {
+    const form = document.querySelector("#transaction-form");
+    form.elements.amount.value = "8500";
+    form.elements.note.value = "本月工资";
+    document.querySelector('[data-action=select-account][data-account=bank]').click();
+    form.querySelector("button[type=submit]").click();
+  })()`);
+  await waitFor('!document.querySelector("#transaction-form")');
+  results.checks.addIncome = await evaluate(`(() => {
+    const state = JSON.parse(localStorage.getItem("jianzhang-data-v1"));
+    return state.transactions.some((tx) => tx.type === "income" && tx.amount === 8500 && tx.category === "salary");
+  })()`);
+  await sleep(220);
+  await screenshot("finance-03-home-data-desktop.png");
+  results.screenshots.push("finance-03-home-data-desktop.png");
+
+  await evaluate('location.hash = "bills"');
+  await waitFor('document.querySelector(".bills-panel")');
+  await sleep(150);
+  await screenshot("finance-04-bills-desktop.png");
+  results.screenshots.push("finance-04-bills-desktop.png");
+  results.checks.billsRendered = await evaluate(
+    'document.querySelectorAll(".tx-row").length === 2 && document.body.innerText.includes("本月工资")'
+  );
+  await evaluate(`(() => {
+    const input = document.querySelector("#bill-search");
+    input.value = "午饭";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "午饭" }));
+  })()`);
+  await sleep(160);
+  results.checks.billSearch = await evaluate(
+    'document.querySelectorAll(".tx-row").length === 1 && document.querySelector("#bill-search").value === "午饭"'
+  );
+  await evaluate(`(() => {
+    const input = document.querySelector("#bill-search");
+    input.value = "";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  })()`);
+  await evaluate('document.querySelector(".filter-tab[data-filter=income]").click()');
+  await sleep(100);
+  results.checks.billFilter = await evaluate(
+    'document.querySelectorAll(".tx-row").length === 1 && document.body.innerText.includes("本月工资")'
+  );
+
+  await evaluate('location.hash = "stats"');
+  await waitFor('document.querySelector(".stats-grid")');
+  await sleep(180);
+  await screenshot("finance-05-stats-desktop.png");
+  results.screenshots.push("finance-05-stats-desktop.png");
+  results.checks.statsRendered = await evaluate(
+    'document.querySelectorAll(".daily-bar-col").length >= 28 && document.querySelectorAll(".category-bar-row").length >= 1'
+  );
+
+  await evaluate('location.hash = "settings"');
+  await waitFor('document.querySelector("#budget-form")');
+  await evaluate(`(() => {
+    const form = document.querySelector("#budget-form");
+    form.elements.monthlyBudget.value = "4000";
+    form.querySelector("button[type=submit]").click();
+  })()`);
+  await sleep(160);
+  await screenshot("finance-06-settings-desktop.png");
+  results.screenshots.push("finance-06-settings-desktop.png");
+  results.checks.budgetSaved = await evaluate(
+    'JSON.parse(localStorage.getItem("jianzhang-data-v1")).settings.monthlyBudget === 4000'
+  );
+  results.checks.autoBackupEnabled = await evaluate(
+    'Boolean(document.querySelector("[data-action=restore-backup]:not(:disabled)"))'
+  );
+
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 2,
+    mobile: true,
+    screenWidth: 390,
+    screenHeight: 844
+  });
+  await navigate(`${baseUrl}#home`);
+  await waitFor('document.querySelector(".fin-summary-band")');
+  await sleep(220);
+  await screenshot("finance-07-home-mobile.png");
+  results.screenshots.push("finance-07-home-mobile.png");
+  results.checks.mobileNoOverflow = await evaluate(
+    "document.documentElement.scrollWidth <= window.innerWidth + 1"
+  );
+  results.checks.mobileNavVisible = await evaluate(
+    'getComputedStyle(document.querySelector(".fin-mobile-nav")).display !== "none"'
+  );
+  await evaluate('document.querySelector(".fin-mobile-add").click()');
+  await waitFor('document.querySelector("#transaction-form")');
+  await sleep(170);
+  await screenshot("finance-08-add-mobile.png");
+  results.screenshots.push("finance-08-add-mobile.png");
+  results.checks.mobileModalNoOverflow = await evaluate(`(() => {
+    const modal = document.querySelector(".fin-modal");
+    return modal.scrollWidth <= modal.clientWidth + 1;
+  })()`);
+  await evaluate('document.querySelector("#transaction-form [data-action=close-modal]").click()');
+
+  const transactionCount = await evaluate(
+    'JSON.parse(localStorage.getItem("jianzhang-data-v1")).transactions.length'
+  );
+  await evaluate('localStorage.removeItem("jianzhang-data-v1")');
+  await reloadPage();
+  await sleep(260);
+  results.checks.autoBackupRecovery = await evaluate(`(() => {
+    const recovered = JSON.parse(localStorage.getItem("jianzhang-data-v1"));
+    return recovered && recovered.transactions.length === ${transactionCount};
+  })()`);
+
+  results.checks.serviceWorkerSupported = await evaluate('"serviceWorker" in navigator');
+  results.checks.serviceWorkerReady = await evaluate(
+    'Promise.race([navigator.serviceWorker.ready.then((registration) => Boolean(registration.active)), new Promise((resolve) => setTimeout(() => resolve(false), 5000))])'
+  );
+  results.checks.shellCacheReady = await evaluate(
+    'caches.keys().then((keys) => keys.includes("jianzhang-shell-v1"))'
+  );
+  results.checks.manifestLinked = await evaluate(
+    'Boolean(document.querySelector(\'link[rel="manifest"]\'))'
+  );
+  results.errors = browserErrors;
+  results.passed =
+    Object.values(results.checks).every((value) => Boolean(value)) && browserErrors.length === 0;
+  await writeFile(join(artifactsDir, "finance-check-results.json"), JSON.stringify(results, null, 2));
+  console.log(JSON.stringify(results, null, 2));
+  await send("Browser.close");
+} finally {
+  if (socket.readyState === WebSocket.OPEN) socket.close();
+  if (!browserProcess.killed) browserProcess.kill();
+  await sleep(250);
+  const resolvedProfile = resolve(profileDir);
+  const resolvedTemp = resolve(tmpdir());
+  if (resolvedProfile.startsWith(resolvedTemp) && existsSync(resolvedProfile)) {
+    await rm(resolvedProfile, { recursive: true, force: true });
+  }
+}
