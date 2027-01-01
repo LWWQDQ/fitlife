@@ -164,7 +164,7 @@ try {
   await sleep(220);
   await screenshot("finance-01-home-empty-desktop.png");
   results.screenshots.push("finance-01-home-empty-desktop.png");
-  results.checks.homeLoaded = await evaluate('document.body.innerText.includes("当前总余额")');
+  results.checks.homeLoaded = await evaluate('document.body.innerText.includes("当前总资产")');
   results.checks.initialBalanceSaved = await evaluate(`(() => {
     const settings = JSON.parse(localStorage.getItem("jianzhang-data-v1")).settings;
     return settings.balanceConfigured === true && settings.openingBalance === 10000;
@@ -226,6 +226,52 @@ try {
   results.checks.balanceUpdatesAfterIncome = await evaluate(
     'document.querySelector(".summary-balance strong").innerText.includes("18,461.50")'
   );
+
+  await evaluate('document.querySelector(".investment-quick [data-direction=invest]").click()');
+  await waitFor('document.querySelector("#transfer-form")');
+  await evaluate(`(() => {
+    const form = document.querySelector("#transfer-form");
+    form.elements.amount.value = "1000";
+    form.querySelector("button[type=submit]").click();
+  })()`);
+  await waitFor('!document.querySelector("#transfer-form")');
+  results.checks.investTransferKeepsTotal = await evaluate(`(() => {
+    const state = JSON.parse(localStorage.getItem("jianzhang-data-v1"));
+    return state.settings.investmentValue === 1000 &&
+      state.transactions.some((tx) => tx.type === "invest" && tx.amount === 1000) &&
+      document.querySelector(".summary-balance strong").innerText.includes("18,461.50") &&
+      document.body.innerText.includes("17,461.50");
+  })()`);
+
+  await evaluate('document.querySelector(".summary-copy + .balance-side [data-action=open-balance]").click()');
+  await waitFor('document.querySelector("#balance-form")');
+  await evaluate(`(() => {
+    const form = document.querySelector("#balance-form");
+    form.elements.investmentValue.value = "1200";
+    form.querySelector("button[type=submit]").click();
+  })()`);
+  await waitFor('!document.querySelector("#balance-form")');
+  results.checks.investmentMarketValueUpdates = await evaluate(`(() => {
+    const state = JSON.parse(localStorage.getItem("jianzhang-data-v1"));
+    return state.settings.investmentValue === 1200 &&
+      document.querySelector(".summary-balance strong").innerText.includes("18,661.50");
+  })()`);
+
+  await evaluate('document.querySelector(".investment-quick [data-direction=redeem]").click()');
+  await waitFor('document.querySelector("#transfer-form")');
+  await evaluate(`(() => {
+    const form = document.querySelector("#transfer-form");
+    form.elements.amount.value = "500";
+    form.querySelector("button[type=submit]").click();
+  })()`);
+  await waitFor('!document.querySelector("#transfer-form")');
+  results.checks.redeemKeepsTotal = await evaluate(`(() => {
+    const state = JSON.parse(localStorage.getItem("jianzhang-data-v1"));
+    return state.settings.investmentValue === 700 &&
+      state.transactions.some((tx) => tx.type === "redeem" && tx.amount === 500) &&
+      document.querySelector(".summary-balance strong").innerText.includes("18,661.50");
+  })()`);
+
   await sleep(220);
   await screenshot("finance-03-home-data-desktop.png");
   results.screenshots.push("finance-03-home-data-desktop.png");
@@ -236,7 +282,7 @@ try {
   await screenshot("finance-04-bills-desktop.png");
   results.screenshots.push("finance-04-bills-desktop.png");
   results.checks.billsRendered = await evaluate(
-    'document.querySelectorAll(".tx-row").length === 2 && document.body.innerText.includes("本月工资")'
+    'document.querySelectorAll(".tx-row").length === 4 && document.body.innerText.includes("本月工资") && document.body.innerText.includes("基金定投") && document.body.innerText.includes("基金赎回")'
   );
   await evaluate(`(() => {
     const input = document.querySelector("#bill-search");
@@ -252,6 +298,11 @@ try {
     input.value = "";
     input.dispatchEvent(new InputEvent("input", { bubbles: true }));
   })()`);
+  await evaluate('document.querySelector(".filter-tab[data-filter=transfer]").click()');
+  await sleep(100);
+  results.checks.transferFilter = await evaluate(
+    'document.querySelectorAll(".tx-row").length === 2'
+  );
   await evaluate('document.querySelector(".filter-tab[data-filter=income]").click()');
   await sleep(100);
   results.checks.billFilter = await evaluate(
@@ -274,14 +325,20 @@ try {
   await evaluate(`(() => {
     const form = document.querySelector("#balance-form");
     form.elements.currentBalance.value = "20000";
+    form.elements.investmentValue.value = "1000";
     form.querySelector("button[type=submit]").click();
   })()`);
   await waitFor('!document.querySelector("#balance-form")');
   results.checks.balanceCalibration = await evaluate(`(() => {
     const state = JSON.parse(localStorage.getItem("jianzhang-data-v1"));
-    const net = state.transactions.reduce((total, item) => total + (item.type === "income" ? item.amount : -item.amount), 0);
-    return Math.abs(state.settings.openingBalance + net - 20000) < 0.01 &&
-      document.body.innerText.includes("¥20,000");
+    const movement = state.transactions.reduce((total, item) => {
+      if (item.type === "income" || item.type === "redeem") return total + item.amount;
+      if (item.type === "expense" || item.type === "invest") return total - item.amount;
+      return total;
+    }, 0);
+    return Math.abs(state.settings.openingBalance + movement - 20000) < 0.01 &&
+      state.settings.investmentValue === 1000 &&
+      document.body.innerText.includes("¥21,000");
   })()`);
   await evaluate(`(() => {
     const form = document.querySelector("#budget-form");
@@ -318,7 +375,7 @@ try {
     'getComputedStyle(document.querySelector(".fin-mobile-nav")).display !== "none"'
   );
   results.checks.mobileShowsTotalBalance = await evaluate(
-    'document.querySelector(".summary-balance strong").innerText.includes("20,000")'
+    'document.querySelector(".summary-balance strong").innerText.includes("21,000")'
   );
   await evaluate('document.querySelector(".fin-mobile-add").click()');
   await waitFor('document.querySelector("#transaction-form")');
@@ -347,7 +404,7 @@ try {
     'Promise.race([navigator.serviceWorker.ready.then((registration) => Boolean(registration.active)), new Promise((resolve) => setTimeout(() => resolve(false), 5000))])'
   );
   results.checks.shellCacheReady = await evaluate(
-    'caches.keys().then((keys) => keys.includes("jianzhang-shell-v3"))'
+    'caches.keys().then((keys) => keys.includes("jianzhang-shell-v4"))'
   );
   results.checks.manifestLinked = await evaluate(
     'Boolean(document.querySelector(\'link[rel="manifest"]\'))'

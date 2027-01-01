@@ -634,6 +634,7 @@ svg {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
   margin-top: 14px;
 }
 
@@ -735,6 +736,20 @@ svg {
   white-space: nowrap;
 }
 
+.investment-quick {
+  display: flex;
+  gap: 8px;
+  margin-top: 13px;
+  padding-top: 13px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.investment-quick .fin-btn {
+  min-width: 0;
+  flex: 1;
+  padding-inline: 8px;
+}
+
 .category-icon {
   width: 36px;
   height: 36px;
@@ -798,6 +813,10 @@ svg {
 
 .tx-amount.income {
   color: var(--income);
+}
+
+.tx-amount.transfer {
+  color: var(--brand);
 }
 
 .tx-actions {
@@ -1427,6 +1446,14 @@ svg {
   line-height: 1.5;
 }
 
+.settings-action-group {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .privacy-note {
   display: flex;
   align-items: flex-start;
@@ -1943,7 +1970,7 @@ svg {
 
   .filter-tabs {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
   }
 
   .search-box {
@@ -2002,6 +2029,15 @@ svg {
   .settings-row > .fin-btn,
   .settings-row-copy + .fin-btn {
     width: 100%;
+  }
+
+  .settings-action-group {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .settings-action-group .fin-btn {
+    flex: 1 1 140px;
   }
 
   .modal-backdrop {

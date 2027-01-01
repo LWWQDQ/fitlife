@@ -36,6 +36,11 @@ const ACCOUNTS = [
   { id: "credit", name: "信用卡" }
 ];
 
+const TRANSFER_VISUALS = {
+  invest: { id: "invest", name: "转入投资", icon: "trending-up", color: "#2858d8", soft: "#eaf0ff" },
+  redeem: { id: "redeem", name: "赎回转回", icon: "wallet", color: "#198a61", soft: "#e6f5ee" }
+};
+
 const ICONS = {
   home: '<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/>',
   receipt: '<path d="M5 3v18l2-1.5L9 21l2-1.5L13 21l2-1.5L17 21l2-1.5V3l-2 1.5L15 3l-2 1.5L11 3 9 4.5 7 3 5 4.5Z"/><path d="M9 8h6"/><path d="M9 12h6"/><path d="M9 16h4"/>',
@@ -180,6 +185,7 @@ function signedMoney(type, value) {
 }
 
 function getCategory(type, id) {
+  if (TRANSFER_VISUALS[type]) return TRANSFER_VISUALS[type];
   const set = CATEGORY_SETS[type] || CATEGORY_SETS.expense;
   return set.find((category) => category.id === id) || set.at(-1);
 }
@@ -196,6 +202,7 @@ function defaultState() {
     settings: {
       monthlyBudget: 5000,
       openingBalance: 0,
+      investmentValue: 0,
       balanceConfigured: false,
       balanceCalibratedAt: "",
       balancePromptDismissed: false
@@ -433,21 +440,34 @@ function transactionsForMonth(month) {
 function totalsFor(items) {
   const income = sum(items.filter((item) => item.type === "income"), "amount");
   const expense = sum(items.filter((item) => item.type === "expense"), "amount");
-  return { income, expense, balance: income - expense };
+  const invest = sum(items.filter((item) => item.type === "invest"), "amount");
+  const redeem = sum(items.filter((item) => item.type === "redeem"), "amount");
+  return { income, expense, invest, redeem, balance: income - expense };
 }
 
 function currentTotalBalance() {
-  const allTime = totalsFor(state.transactions);
-  return numberValue(state.settings.openingBalance) + allTime.balance;
+  return balanceSummary().total;
 }
 
 function balanceSummary() {
   const allTime = totalsFor(state.transactions);
+  const cash =
+    numberValue(state.settings.openingBalance) +
+    allTime.income +
+    allTime.redeem -
+    allTime.expense -
+    allTime.invest;
+  const investment = Math.max(numberValue(state.settings.investmentValue), 0);
   return {
     opening: numberValue(state.settings.openingBalance),
     income: allTime.income,
     expense: allTime.expense,
-    current: numberValue(state.settings.openingBalance) + allTime.balance
+    invest: allTime.invest,
+    redeem: allTime.redeem,
+    cash,
+    investment,
+    total: cash + investment,
+    current: cash + investment
   };
 }
 
@@ -514,9 +534,9 @@ function renderSidebar() {
       </nav>
       <div class="fin-sidebar-spacer"></div>
       <div class="fin-sidebar-note">
-        <span>${icon("wallet")}当前总余额</span>
-        <strong>${balance.current < 0 ? "-" : ""}${formatMoney(balance.current)}</strong>
-        <p>累计收入 ${formatMoney(balance.income)} · 累计支出 ${formatMoney(balance.expense)}</p>
+        <span>${icon("wallet")}当前总资产</span>
+        <strong>${balance.total < 0 ? "-" : ""}${formatMoney(balance.total)}</strong>
+        <p>可用余额 ${formatMoney(balance.cash)} · 投资资产 ${formatMoney(balance.investment)}</p>
       </div>
       <div class="fin-sidebar-footer">
         <div class="fin-user-avatar">账</div>
@@ -578,6 +598,7 @@ function renderCategoryIcon(category, className = "") {
 
 function renderTxRow(item, compact = false) {
   const category = getCategory(item.type, item.category);
+  const isTransfer = Boolean(TRANSFER_VISUALS[item.type]);
   return `
     <div class="tx-row">
       ${renderCategoryIcon(category, "fin-icon-22")}
@@ -585,7 +606,7 @@ function renderTxRow(item, compact = false) {
         <div class="tx-title">${escapeHTML(item.note || category.name)}</div>
         <div class="tx-meta">${escapeHTML(category.name)} · ${escapeHTML(accountName(item.account))} · ${escapeHTML(item.time || "未记时间")}</div>
       </div>
-      <div class="tx-amount ${item.type}">${signedMoney(item.type, item.amount)}</div>
+      <div class="tx-amount ${isTransfer ? "transfer" : item.type}">${isTransfer ? formatMoney(item.amount) : signedMoney(item.type, item.amount)}</div>
       ${
         compact
           ? ""
@@ -648,9 +669,9 @@ function renderHome() {
     <section class="fin-summary-band">
       <div class="summary-copy">
         <div>
-          <div class="summary-kicker">${icon("wallet")}当前总余额</div>
-          <p class="summary-label">所有银行卡、微信、支付宝、现金等加起来的钱</p>
-          <div class="summary-balance"><strong>${balance.current < 0 ? "-" : ""}${formatMoney(balance.current)}</strong></div>
+          <div class="summary-kicker">${icon("wallet")}当前总资产</div>
+          <p class="summary-label">可用余额加上基金等投资资产的当前市值</p>
+          <div class="summary-balance"><strong>${balance.total < 0 ? "-" : ""}${formatMoney(balance.total)}</strong></div>
         </div>
         <div class="summary-stats">
           <div class="summary-stat income"><span>${icon("arrow-down-left")}今日收入</span><strong>+${formatMoney(todayTotals.income)}</strong></div>
@@ -658,12 +679,12 @@ function renderHome() {
         </div>
       </div>
       <div class="budget-side balance-side">
-        <div class="balance-line"><span>起始 / 校准余额</span><strong>${balance.opening < 0 ? "-" : ""}${formatMoney(balance.opening)}</strong></div>
-        <div class="balance-line income"><span>累计收入</span><strong>+${formatMoney(balance.income)}</strong></div>
-        <div class="balance-line expense"><span>累计支出</span><strong>-${formatMoney(balance.expense)}</strong></div>
+        <div class="balance-line"><span>可用余额</span><strong>${balance.cash < 0 ? "-" : ""}${formatMoney(balance.cash)}</strong></div>
+        <div class="balance-line income"><span>投资资产</span><strong>${formatMoney(balance.investment)}</strong></div>
+        <div class="balance-line"><span>资产总计</span><strong>${balance.total < 0 ? "-" : ""}${formatMoney(balance.total)}</strong></div>
         <div class="balance-actions">
-          <button class="fin-btn fin-btn-secondary fin-btn-sm" data-action="open-balance">${icon("edit")}校准总余额</button>
-          <span>${state.settings.balanceConfigured ? "以后每笔记录都会自动加减" : "尚未填写初始余额"}</span>
+          <button class="fin-btn fin-btn-secondary fin-btn-sm" data-action="open-balance">${icon("edit")}校准资产</button>
+          <button class="fin-btn fin-btn-secondary fin-btn-sm" data-action="open-transfer" data-direction="invest">${icon("trending-up")}定投转入</button>
         </div>
       </div>
     </section>
@@ -704,6 +725,10 @@ function renderHome() {
               )
               .join("")}
           </div>
+          <div class="investment-quick">
+            <button class="fin-btn fin-btn-secondary fin-btn-sm" data-action="open-transfer" data-direction="invest">${icon("trending-up")}定投 / 转入投资</button>
+            <button class="fin-btn fin-btn-secondary fin-btn-sm" data-action="open-transfer" data-direction="redeem" ${balance.investment <= 0 ? "disabled" : ""}>${icon("wallet")}赎回转回</button>
+          </div>
         </section>
         <section class="fin-panel">
           <div class="fin-panel-head">
@@ -719,7 +744,11 @@ function renderHome() {
 
 function filterTransactions() {
   let items = transactionsForMonth(activeMonth);
-  if (billFilter !== "all") items = items.filter((item) => item.type === billFilter);
+  if (billFilter === "transfer") {
+    items = items.filter((item) => item.type === "invest" || item.type === "redeem");
+  } else if (billFilter !== "all") {
+    items = items.filter((item) => item.type === billFilter);
+  }
   const keyword = billSearch.trim().toLowerCase();
   if (keyword) {
     items = items.filter((item) => {
@@ -775,6 +804,7 @@ function renderBills() {
         <button class="filter-tab ${billFilter === "all" ? "active" : ""}" data-action="bill-filter" data-filter="all">全部</button>
         <button class="filter-tab ${billFilter === "expense" ? "active" : ""}" data-action="bill-filter" data-filter="expense">支出</button>
         <button class="filter-tab ${billFilter === "income" ? "active" : ""}" data-action="bill-filter" data-filter="income">收入</button>
+        <button class="filter-tab ${billFilter === "transfer" ? "active" : ""}" data-action="bill-filter" data-filter="transfer">投资转移</button>
       </div>
       <label class="search-box">
         <span class="sr-only">搜索账单</span>
@@ -791,7 +821,12 @@ function renderBills() {
                   <div class="tx-group">
                     <div class="tx-day-head">
                       <strong>${escapeHTML(relativeDay(group.date))} · ${escapeHTML(formatShortDate(group.date))}</strong>
-                      <span>${group.totals.income ? `收入 +${formatMoney(group.totals.income)}` : ""}${group.totals.income && group.totals.expense ? " · " : ""}${group.totals.expense ? `支出 -${formatMoney(group.totals.expense)}` : ""}</span>
+                      <span>${[
+                        group.totals.income ? `收入 +${formatMoney(group.totals.income)}` : "",
+                        group.totals.expense ? `支出 -${formatMoney(group.totals.expense)}` : "",
+                        group.totals.invest ? `转入投资 ${formatMoney(group.totals.invest)}` : "",
+                        group.totals.redeem ? `赎回转回 ${formatMoney(group.totals.redeem)}` : ""
+                      ].filter(Boolean).join(" · ")}</span>
                     </div>
                     <div class="tx-list">${group.transactions.map((item) => renderTxRow(item)).join("")}</div>
                   </div>
@@ -945,19 +980,24 @@ function renderSettings() {
       }).format(new Date(backupStatus.lastSavedAt))
     : "等待首次保存";
   return `
-    ${renderPageHeader("设置", "把账本调成适合你的样子", "总余额、可选预算和数据都保存在当前设备，不需要注册账号。")}
+    ${renderPageHeader("设置", "把账本调成适合你的样子", "总资产、可用余额、投资资产、可选预算和数据都保存在当前设备。")}
     <div class="settings-layout">
       <section class="settings-panel">
         <div class="section-heading">
-          <div><h2>当前总余额</h2><p>每次记账后，这个数字都会自动增加或减少</p></div>
+          <div><h2>资产总览</h2><p>总资产 = 可用余额 + 投资资产当前市值</p></div>
           <span class="metric-icon">${icon("wallet")}</span>
         </div>
         <div class="settings-row">
           <div class="settings-row-copy">
-            <div class="settings-row-title">${balance.current < 0 ? "-" : ""}${formatMoney(balance.current)}</div>
-            <p>起始 / 校准余额 ${balance.opening < 0 ? "-" : ""}${formatMoney(balance.opening)} · 累计收入 ${formatMoney(balance.income)} · 累计支出 ${formatMoney(balance.expense)}</p>
+            <div class="settings-row-title" style="font-size:18px">${balance.total < 0 ? "-" : ""}${formatMoney(balance.total)}</div>
+            <p>可用余额 ${balance.cash < 0 ? "-" : ""}${formatMoney(balance.cash)} · 投资资产 ${formatMoney(balance.investment)}</p>
+            <p>定投和赎回只改变资产构成，不会增加消费或收入。</p>
           </div>
-          <button class="fin-btn fin-btn-primary" data-action="open-balance">${icon("edit")}校准总余额</button>
+          <div class="settings-action-group">
+            <button class="fin-btn fin-btn-primary" data-action="open-balance">${icon("edit")}校准余额与基金</button>
+            <button class="fin-btn fin-btn-secondary" data-action="open-transfer" data-direction="invest">${icon("trending-up")}定投转入</button>
+            <button class="fin-btn fin-btn-secondary" data-action="open-transfer" data-direction="redeem" ${balance.investment <= 0 ? "disabled" : ""}>${icon("wallet")}赎回转回</button>
+          </div>
         </div>
       </section>
 
@@ -974,7 +1014,7 @@ function renderSettings() {
               <span class="field-help">设置为 0 表示不使用预算功能。</span>
             </div>
           </div>
-          <div class="budget-preview">${icon("info")}<span>首页默认只突出总余额和今日收支。预算作为可选功能保留在统计与设置中。</span></div>
+          <div class="budget-preview">${icon("info")}<span>首页默认突出总资产和今日收支。预算作为可选功能保留在统计与设置中。</span></div>
           <div class="settings-form-footer"><button class="fin-btn fin-btn-primary" type="submit">${icon("check")}保存预算</button></div>
         </form>
       </section>
@@ -1004,7 +1044,7 @@ function renderSettings() {
           <span class="metric-icon amber">${icon("database")}</span>
         </div>
         <div class="settings-row">
-          <div class="settings-row-copy"><div class="settings-row-title">${icon("download")}导出备份</div><p>下载包含全部账单、总余额与预算的 JSON 文件，可用于换手机迁移。</p></div>
+          <div class="settings-row-copy"><div class="settings-row-title">${icon("download")}导出备份</div><p>下载包含全部账单、总资产、基金市值与预算的 JSON 文件，可用于换手机迁移。</p></div>
           <button class="fin-btn fin-btn-secondary" data-action="export-data">${icon("download")}导出数据</button>
         </div>
         <div class="settings-row">
@@ -1149,7 +1189,8 @@ function updateAutoTransactionTime(form, { force = false } = {}) {
 function startTransactionClock() {
   window.clearInterval(transactionClockTimer);
   transactionClockTimer = window.setInterval(() => {
-    const form = document.getElementById("transaction-form");
+    const form =
+      document.getElementById("transaction-form") || document.getElementById("transfer-form");
     if (form) updateAutoTransactionTime(form);
   }, 30000);
 }
@@ -1157,26 +1198,96 @@ function startTransactionClock() {
 function openBalanceModal({ firstRun = false } = {}) {
   const balance = balanceSummary();
   openModal({
-    eyebrow: firstRun ? "先设置总余额" : "校准总余额",
+    eyebrow: firstRun ? "先设置资产" : "校准资产",
     title: "你现在总共有多少钱？",
-    description: "把银行卡、微信、支付宝、现金等所有可支配的钱加起来。之后每记一笔收入和支出，余额会自动加减。",
+    description: "可用余额是银行卡、微信、支付宝、现金等能直接花的钱；投资资产是基金等当前市值。",
     body: `
       <form id="balance-form">
-        <div class="amount-box">
-          <span>¥</span>
-          <input id="current-balance" name="currentBalance" type="number" inputmode="decimal" min="0" max="999999999" step="0.01" value="${state.settings.balanceConfigured ? numberValue(balance.current).toFixed(2).replace(/\\.00$/, "") : ""}" placeholder="0.00" required />
+        <div class="field">
+          <span class="field-label">可用余额</span>
+          <div class="amount-box" style="margin-top:6px">
+            <span>¥</span>
+            <input id="current-balance" name="currentBalance" type="number" inputmode="decimal" min="-999999999" max="999999999" step="0.01" value="${state.settings.balanceConfigured ? numberValue(balance.cash).toFixed(2).replace(/\\.00$/, "") : ""}" placeholder="0.00" required />
+          </div>
+        </div>
+        <div class="field" style="margin-top:15px">
+          <span class="field-label">投资资产当前市值</span>
+          <div class="amount-box" style="margin-top:6px">
+            <span>¥</span>
+            <input id="investment-value" name="investmentValue" type="number" inputmode="decimal" min="0" max="999999999" step="0.01" value="${numberValue(state.settings.investmentValue).toFixed(2).replace(/\\.00$/, "")}" placeholder="0.00" required />
+          </div>
         </div>
         <div class="privacy-note" style="margin-top:16px;color:#35506f;background:var(--brand-soft)">
           ${icon("info")}
-          <span>这里填写的是“现在此刻”的总余额。系统会根据已有账单自动倒推出起始金额，不会重复计算过去的收入或支出。</span>
+          <span>这里填写“现在此刻”的金额。系统会根据已有账单自动倒推出起始可用余额；定投和赎回只在不同资产之间转移，不会重复算作收入或支出。</span>
         </div>
         <div class="modal-footer form-modal-footer">
           <button type="button" class="fin-btn fin-btn-secondary" data-action="${firstRun ? "dismiss-balance" : "close-modal"}">${firstRun ? "稍后再设" : "取消"}</button>
-          <button type="submit" class="fin-btn fin-btn-primary">${icon("check")}保存总余额</button>
+          <button type="submit" class="fin-btn fin-btn-primary">${icon("check")}保存资产</button>
         </div>
       </form>
     `
   });
+}
+
+function openTransferModal(direction = "invest") {
+  const isInvest = direction === "invest";
+  const balance = balanceSummary();
+  const now = new Date();
+  openModal({
+    eyebrow: isInvest ? "资产转移" : "资产转移",
+    title: isInvest ? "定投 / 转入投资" : "基金赎回 / 转回余额",
+    description: isInvest
+      ? "这笔钱会从可用余额转入投资资产，总资产不变，不计作消费。"
+      : "这笔钱会从投资资产转回可用余额，总资产不变，不计作收入。",
+    body: `
+      <form id="transfer-form" data-date-manual="false" data-time-manual="false">
+        <input type="hidden" name="direction" value="${isInvest ? "invest" : "redeem"}" />
+        <div class="amount-box">
+          <span>¥</span>
+          <input id="transfer-amount" name="amount" type="number" inputmode="decimal" min="0.01" max="${isInvest ? "99999999" : Math.max(balance.investment, 0).toFixed(2)}" step="0.01" placeholder="0.00" required />
+        </div>
+        <div class="quick-amounts">
+          ${(isInvest ? [100, 500, 1000, 5000] : [100, 500, 1000])
+            .map((amount) => `<button type="button" class="quick-amount" data-action="transfer-quick-amount" data-amount="${amount}">${amount}</button>`)
+            .join("")}
+          <button type="button" class="quick-amount" data-action="transfer-quick-amount" data-amount="clear">清零</button>
+        </div>
+        <div class="privacy-note" style="margin-top:15px;color:#35506f;background:var(--brand-soft)">
+          ${icon("info")}
+          <span>${isInvest ? `当前可用余额 ${formatMoney(balance.cash)}` : `当前投资资产市值 ${formatMoney(balance.investment)}`}</span>
+        </div>
+        <div class="form-grid" style="margin-top:16px">
+          <div class="field span-2">
+            <span class="field-label">${isInvest ? "资金来源账户" : "转回账户"}</span>
+            <div class="account-picker" id="transfer-account-picker">${renderAccountChoices("bank")}</div>
+            <input type="hidden" name="account" id="transfer-account" value="bank" />
+          </div>
+          <div class="field">
+            <div class="label-line">
+              <label for="transfer-date">日期</label>
+              <button class="inline-action" type="button" data-action="use-current-time">自动时间</button>
+            </div>
+            <input id="transfer-date" name="date" type="date" value="${todayISO()}" required />
+          </div>
+          <div class="field">
+            <label for="transfer-time">时间</label>
+            <input id="transfer-time" name="time" type="time" value="${currentTimeValue(now)}" />
+          </div>
+          <div class="field span-2">
+            <label for="transfer-note">备注（选填）</label>
+            <input id="transfer-note" name="note" type="text" maxlength="80" value="${isInvest ? "基金定投" : "基金赎回"}" />
+            <span class="field-help">日期和时间会自动读取并校准手机当前时间，保存后不会影响总资产。</span>
+          </div>
+        </div>
+        <div class="modal-footer form-modal-footer">
+          <button type="button" class="fin-btn fin-btn-secondary" data-action="close-modal">取消</button>
+          <button type="submit" class="fin-btn fin-btn-primary">${icon("check")}${isInvest ? "确认转入投资" : "确认赎回转回"}</button>
+        </div>
+      </form>
+    `
+  });
+  startTransactionClock();
 }
 
 function openTransactionModal({ type = "expense", category = null, id = null } = {}) {
@@ -1347,13 +1458,15 @@ function buildDemoState() {
     { id: uid(), type: "expense", amount: 89, category: "entertainment", account: "wechat", date: monthDate(3), time: "19:30", note: "电影" },
     { id: uid(), type: "expense", amount: 2600, category: "housing", account: "bank", date: monthDate(5), time: "10:00", note: "房租" },
     { id: uid(), type: "expense", amount: 168, category: "study", account: "alipay", date: monthDate(6), time: "21:15", note: "电子书和课程" },
-    { id: uid(), type: "income", amount: 600, category: "side-job", account: "alipay", date: monthDate(4), time: "16:40", note: "周末兼职" }
+    { id: uid(), type: "income", amount: 600, category: "side-job", account: "alipay", date: monthDate(4), time: "16:40", note: "周末兼职" },
+    { id: uid(), type: "invest", amount: 1000, account: "bank", date: monthDate(2), time: "09:30", note: "基金定投" }
   ];
   return {
     ...defaultState(),
     settings: {
       monthlyBudget: 5000,
       openingBalance: 12000,
+      investmentValue: 3000,
       balanceConfigured: true,
       balanceCalibratedAt: new Date().toISOString(),
       balancePromptDismissed: true
@@ -1491,14 +1604,14 @@ document.addEventListener("click", (event) => {
     return;
   }
   if (action === "select-account") {
-    const form = document.getElementById("transaction-form");
-    if (!form) return;
+    const form = target.closest("form");
+    if (!form?.elements.account) return;
     form.elements.account.value = target.dataset.account;
     form.querySelectorAll(".account-choice").forEach((button) => button.classList.toggle("active", button === target));
     return;
   }
   if (action === "use-current-time") {
-    const form = document.getElementById("transaction-form");
+    const form = target.closest("form");
     if (form) {
       form.dataset.dateManual = "false";
       form.dataset.timeManual = "false";
@@ -1513,6 +1626,18 @@ document.addEventListener("click", (event) => {
     if (target.dataset.amount === "clear") input.value = "";
     else input.value = (numberValue(input.value) + Number(target.dataset.amount)).toFixed(2).replace(/\.00$/, "");
     input.focus();
+    return;
+  }
+  if (action === "transfer-quick-amount") {
+    const input = document.getElementById("transfer-amount");
+    if (!input) return;
+    if (target.dataset.amount === "clear") input.value = "";
+    else input.value = Number(target.dataset.amount);
+    input.focus();
+    return;
+  }
+  if (action === "open-transfer") {
+    openTransferModal(target.dataset.direction || "invest");
     return;
   }
   if (action === "export-data") {
@@ -1573,22 +1698,63 @@ document.addEventListener("submit", (event) => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(form).entries());
   if (formId === "balance-form") {
-    const desiredBalance = clamp(numberValue(data.currentBalance), 0, 999999999);
-    const allTimeNet = totalsFor(state.transactions).balance;
-    state.settings.openingBalance = Math.round((desiredBalance - allTimeNet) * 100) / 100;
+    const desiredCash = clamp(numberValue(data.currentBalance), -999999999, 999999999);
+    const desiredInvestment = clamp(numberValue(data.investmentValue), 0, 999999999);
+    const allTime = totalsFor(state.transactions);
+    const cashMovementWithoutOpening =
+      allTime.income + allTime.redeem - allTime.expense - allTime.invest;
+    state.settings.openingBalance =
+      Math.round((desiredCash - cashMovementWithoutOpening) * 100) / 100;
+    state.settings.investmentValue = Math.round(desiredInvestment * 100) / 100;
     state.settings.balanceConfigured = true;
     state.settings.balancePromptDismissed = true;
     state.settings.balanceCalibratedAt = new Date().toISOString();
     saveState();
     closeModal();
     render();
-    showToast(`当前总余额已设为 ${formatMoney(desiredBalance)}，以后会自动加减`);
+    showToast(
+      `资产已更新：总资产 ${formatMoney(desiredCash + desiredInvestment)}`
+    );
     if (location.hash.includes("add=1")) {
       window.setTimeout(() => {
         openTransactionModal({ type: "expense" });
         history.replaceState(null, "", "#home");
       }, 120);
     }
+    return;
+  }
+  if (formId === "transfer-form") {
+    const direction = data.direction === "redeem" ? "redeem" : "invest";
+    const amount = Math.round(clamp(numberValue(data.amount), 0.01, 99999999) * 100) / 100;
+    if (direction === "redeem" && amount > numberValue(state.settings.investmentValue) + 0.001) {
+      showToast("赎回金额不能超过当前投资资产市值");
+      return;
+    }
+    const now = new Date();
+    const useCurrentDate = form.dataset.dateManual !== "true";
+    const useCurrentTime = form.dataset.timeManual !== "true";
+    const item = {
+      id: uid(),
+      type: direction,
+      amount,
+      account: ACCOUNTS.some((account) => account.id === data.account) ? data.account : "bank",
+      date: useCurrentDate ? toISO(now) : data.date || todayISO(),
+      time: useCurrentTime ? currentTimeValue(now) : data.time || "",
+      note: String(data.note || "").trim() || (direction === "invest" ? "基金定投" : "基金赎回"),
+      createdAt: new Date().toISOString()
+    };
+    state.transactions.push(item);
+    state.settings.investmentValue =
+      direction === "invest"
+        ? numberValue(state.settings.investmentValue) + amount
+        : Math.max(numberValue(state.settings.investmentValue) - amount, 0);
+    activeMonth = monthFromISO(item.date);
+    saveState();
+    closeModal();
+    render();
+    showToast(
+      `${direction === "invest" ? "已转入投资" : "已赎回转回"} ${formatMoney(amount)}，总资产保持 ${formatMoney(currentTotalBalance())}`
+    );
     return;
   }
   if (formId === "transaction-form") {
@@ -1616,7 +1782,7 @@ document.addEventListener("submit", (event) => {
     closeModal();
     render();
     showToast(
-      `${existing ? "账单已更新" : `${item.type === "income" ? "收入" : "支出"} ${formatMoney(item.amount)} 已记录`}，当前总余额 ${formatMoney(currentTotalBalance())}`
+      `${existing ? "账单已更新" : `${item.type === "income" ? "收入" : "支出"} ${formatMoney(item.amount)} 已记录`}，当前总资产 ${formatMoney(currentTotalBalance())}`
     );
     return;
   }
@@ -1635,7 +1801,7 @@ document.addEventListener("input", (event) => {
     return;
   }
   const form = event.target.form;
-  if (form?.getAttribute("id") === "transaction-form") {
+  if (["transaction-form", "transfer-form"].includes(form?.getAttribute("id"))) {
     if (event.target.name === "date") form.dataset.dateManual = "true";
     if (event.target.name === "time") form.dataset.timeManual = "true";
   }
