@@ -193,7 +193,13 @@ function defaultState() {
   return {
     version: APP_VERSION,
     meta: { createdAt: now, updatedAt: now },
-    settings: { monthlyBudget: 5000 },
+    settings: {
+      monthlyBudget: 5000,
+      openingBalance: 0,
+      balanceConfigured: false,
+      balanceCalibratedAt: "",
+      balancePromptDismissed: false
+    },
     transactions: []
   };
 }
@@ -429,6 +435,21 @@ function totalsFor(items) {
   return { income, expense, balance: income - expense };
 }
 
+function currentTotalBalance() {
+  const allTime = totalsFor(state.transactions);
+  return numberValue(state.settings.openingBalance) + allTime.balance;
+}
+
+function balanceSummary() {
+  const allTime = totalsFor(state.transactions);
+  return {
+    opening: numberValue(state.settings.openingBalance),
+    income: allTime.income,
+    expense: allTime.expense,
+    current: numberValue(state.settings.openingBalance) + allTime.balance
+  };
+}
+
 function sortedTransactions(items) {
   return [...items].sort((a, b) =>
     `${b.date}T${b.time || "00:00"}`.localeCompare(`${a.date}T${a.time || "00:00"}`)
@@ -469,9 +490,7 @@ function renderSidebar() {
     { route: "stats", label: "统计", icon: "pie-chart" },
     { route: "settings", label: "设置", icon: "settings" }
   ];
-  const monthTotals = totalsFor(transactionsForMonth(currentMonth()));
-  const budget = Math.max(numberValue(state.settings.monthlyBudget, 0), 0);
-  const remaining = budget - monthTotals.expense;
+  const balance = balanceSummary();
   return `
     <aside class="fin-sidebar">
       <div class="fin-brand">
@@ -494,9 +513,9 @@ function renderSidebar() {
       </nav>
       <div class="fin-sidebar-spacer"></div>
       <div class="fin-sidebar-note">
-        <span>${icon("target")}本月预算</span>
-        <strong>${budget ? formatMoney(remaining) : "未设置"}</strong>
-        <p>${budget ? (remaining >= 0 ? `还可使用，已支出 ${formatMoney(monthTotals.expense)}` : `已超出 ${formatMoney(Math.abs(remaining))}`) : "可在设置中填写每月预算"}</p>
+        <span>${icon("wallet")}当前总余额</span>
+        <strong>${balance.current < 0 ? "-" : ""}${formatMoney(balance.current)}</strong>
+        <p>累计收入 ${formatMoney(balance.income)} · 累计支出 ${formatMoney(balance.expense)}</p>
       </div>
       <div class="fin-sidebar-footer">
         <div class="fin-user-avatar">账</div>
@@ -610,18 +629,16 @@ function renderInsightList(items, type = "expense") {
 function renderHome() {
   const month = currentMonth();
   const monthItems = transactionsForMonth(month);
-  const totals = totalsFor(monthItems);
   const todayItems = sortedTransactions(state.transactions.filter((item) => item.date === todayISO()));
-  const budget = Math.max(numberValue(state.settings.monthlyBudget, 0), 0);
-  const budgetPercent = budget ? clamp((totals.expense / budget) * 100, 0, 100) : 0;
-  const remaining = budget - totals.expense;
+  const todayTotals = totalsFor(todayItems);
+  const balance = balanceSummary();
   const quickCategories = CATEGORY_SETS.expense.slice(0, 8);
 
   return `
     ${renderPageHeader(
       formatLongDate(),
-      "今天也清清楚楚",
-      "记下每一笔收入和支出，知道钱去了哪里，也看见自己的积累。",
+      "钱有多少，一目了然",
+      "先记下现在总共有多少钱，之后每记一笔收入或支出，余额都会自动变化。",
       `
         <button class="fin-btn fin-btn-primary" data-action="add-tx" data-type="expense">${icon("plus")}记一笔</button>
         <button class="fin-btn fin-btn-secondary" data-action="add-tx" data-type="income">${icon("arrow-down-left")}记收入</button>
@@ -630,22 +647,23 @@ function renderHome() {
     <section class="fin-summary-band">
       <div class="summary-copy">
         <div>
-          <div class="summary-kicker">${icon("wallet")}${escapeHTML(monthLabel(month))} · 本月结余</div>
-          <p class="summary-label">收入减去支出后的结余</p>
-          <div class="summary-balance"><strong>${totals.balance >= 0 ? "" : "-"}${formatMoney(totals.balance)}</strong></div>
+          <div class="summary-kicker">${icon("wallet")}当前总余额</div>
+          <p class="summary-label">所有银行卡、微信、支付宝、现金等加起来的钱</p>
+          <div class="summary-balance"><strong>${balance.current < 0 ? "-" : ""}${formatMoney(balance.current)}</strong></div>
         </div>
         <div class="summary-stats">
-          <div class="summary-stat income"><span>${icon("arrow-down-left")}本月收入</span><strong>+${formatMoney(totals.income)}</strong></div>
-          <div class="summary-stat expense"><span>${icon("arrow-up-right")}本月支出</span><strong>-${formatMoney(totals.expense)}</strong></div>
+          <div class="summary-stat income"><span>${icon("arrow-down-left")}今日收入</span><strong>+${formatMoney(todayTotals.income)}</strong></div>
+          <div class="summary-stat expense"><span>${icon("arrow-up-right")}今日支出</span><strong>-${formatMoney(todayTotals.expense)}</strong></div>
         </div>
       </div>
-      <div class="budget-side">
-        <div class="budget-head">
-          <div><span>本月预算</span><strong>${budget ? formatMoney(budget) : "未设置"}</strong></div>
-          <span class="budget-badge ${remaining < 0 ? "over" : ""}">${budget ? (remaining >= 0 ? `剩余 ${formatMoney(remaining)}` : `超出 ${formatMoney(Math.abs(remaining))}`) : "去设置"}</span>
+      <div class="budget-side balance-side">
+        <div class="balance-line"><span>起始 / 校准余额</span><strong>${balance.opening < 0 ? "-" : ""}${formatMoney(balance.opening)}</strong></div>
+        <div class="balance-line income"><span>累计收入</span><strong>+${formatMoney(balance.income)}</strong></div>
+        <div class="balance-line expense"><span>累计支出</span><strong>-${formatMoney(balance.expense)}</strong></div>
+        <div class="balance-actions">
+          <button class="fin-btn fin-btn-secondary fin-btn-sm" data-action="open-balance">${icon("edit")}校准总余额</button>
+          <span>${state.settings.balanceConfigured ? "以后每笔记录都会自动加减" : "尚未填写初始余额"}</span>
         </div>
-        <div class="budget-track"><span class="${remaining < 0 ? "over" : ""}" style="width:${budgetPercent}%"></span></div>
-        <div class="budget-meta"><span>已使用 ${Math.round(budgetPercent)}%</span><span>${monthItems.length} 笔记录</span></div>
       </div>
     </section>
 
@@ -914,6 +932,7 @@ function renderStats() {
 }
 
 function renderSettings() {
+  const balance = balanceSummary();
   const budget = numberValue(state.settings.monthlyBudget, 5000);
   const storageSize = new Blob([JSON.stringify(state)]).size;
   const backupTime = backupStatus.lastSavedAt
@@ -925,11 +944,25 @@ function renderSettings() {
       }).format(new Date(backupStatus.lastSavedAt))
     : "等待首次保存";
   return `
-    ${renderPageHeader("设置", "把账本调成适合你的样子", "预算和数据都保存在当前设备，不需要注册账号。")}
+    ${renderPageHeader("设置", "把账本调成适合你的样子", "总余额、可选预算和数据都保存在当前设备，不需要注册账号。")}
     <div class="settings-layout">
       <section class="settings-panel">
         <div class="section-heading">
-          <div><h2>每月预算</h2><p>用于首页的预算进度和超支提示</p></div>
+          <div><h2>当前总余额</h2><p>每次记账后，这个数字都会自动增加或减少</p></div>
+          <span class="metric-icon">${icon("wallet")}</span>
+        </div>
+        <div class="settings-row">
+          <div class="settings-row-copy">
+            <div class="settings-row-title">${balance.current < 0 ? "-" : ""}${formatMoney(balance.current)}</div>
+            <p>起始 / 校准余额 ${balance.opening < 0 ? "-" : ""}${formatMoney(balance.opening)} · 累计收入 ${formatMoney(balance.income)} · 累计支出 ${formatMoney(balance.expense)}</p>
+          </div>
+          <button class="fin-btn fin-btn-primary" data-action="open-balance">${icon("edit")}校准总余额</button>
+        </div>
+      </section>
+
+      <section class="settings-panel">
+        <div class="section-heading">
+          <div><h2>可选：每月预算</h2><p>不设预算也完全可以正常记账</p></div>
           <span class="metric-icon amber">${icon("target")}</span>
         </div>
         <form id="budget-form">
@@ -937,10 +970,10 @@ function renderSettings() {
             <div class="field span-2">
               <label for="monthly-budget">每月支出预算</label>
               <div class="input-unit"><input id="monthly-budget" name="monthlyBudget" type="number" min="0" max="1000000" step="100" value="${budget}" required /><span>元</span></div>
-              <span class="field-help">设置为 0 表示暂不启用预算进度。</span>
+              <span class="field-help">设置为 0 表示不使用预算功能。</span>
             </div>
           </div>
-          <div class="budget-preview">${icon("info")}<span>预算只是提醒工具，建议根据过去 2-3 个月的平均支出调整，不需要压得太紧。</span></div>
+          <div class="budget-preview">${icon("info")}<span>首页默认只突出总余额和今日收支。预算作为可选功能保留在统计与设置中。</span></div>
           <div class="settings-form-footer"><button class="fin-btn fin-btn-primary" type="submit">${icon("check")}保存预算</button></div>
         </form>
       </section>
@@ -970,7 +1003,7 @@ function renderSettings() {
           <span class="metric-icon amber">${icon("database")}</span>
         </div>
         <div class="settings-row">
-          <div class="settings-row-copy"><div class="settings-row-title">${icon("download")}导出备份</div><p>下载包含全部账单与预算的 JSON 文件，可用于换手机迁移。</p></div>
+          <div class="settings-row-copy"><div class="settings-row-title">${icon("download")}导出备份</div><p>下载包含全部账单、总余额与预算的 JSON 文件，可用于换手机迁移。</p></div>
           <button class="fin-btn fin-btn-secondary" data-action="export-data">${icon("download")}导出数据</button>
         </div>
         <div class="settings-row">
@@ -1093,6 +1126,31 @@ function renderAccountChoices(selectedId) {
 
 function defaultTransactionDate() {
   return activeMonth === currentMonth() ? todayISO() : `${activeMonth}-01`;
+}
+
+function openBalanceModal({ firstRun = false } = {}) {
+  const balance = balanceSummary();
+  openModal({
+    eyebrow: firstRun ? "先设置总余额" : "校准总余额",
+    title: "你现在总共有多少钱？",
+    description: "把银行卡、微信、支付宝、现金等所有可支配的钱加起来。之后每记一笔收入和支出，余额会自动加减。",
+    body: `
+      <form id="balance-form">
+        <div class="amount-box">
+          <span>¥</span>
+          <input id="current-balance" name="currentBalance" type="number" inputmode="decimal" min="0" max="999999999" step="0.01" value="${state.settings.balanceConfigured ? numberValue(balance.current).toFixed(2).replace(/\\.00$/, "") : ""}" placeholder="0.00" required />
+        </div>
+        <div class="privacy-note" style="margin-top:16px;color:#35506f;background:var(--brand-soft)">
+          ${icon("info")}
+          <span>这里填写的是“现在此刻”的总余额。系统会根据已有账单自动倒推出起始金额，不会重复计算过去的收入或支出。</span>
+        </div>
+        <div class="modal-footer form-modal-footer">
+          <button type="button" class="fin-btn fin-btn-secondary" data-action="${firstRun ? "dismiss-balance" : "close-modal"}">${firstRun ? "稍后再设" : "取消"}</button>
+          <button type="submit" class="fin-btn fin-btn-primary">${icon("check")}保存总余额</button>
+        </div>
+      </form>
+    `
+  });
 }
 
 function openTransactionModal({ type = "expense", category = null, id = null } = {}) {
@@ -1258,7 +1316,17 @@ function buildDemoState() {
     { id: uid(), type: "expense", amount: 168, category: "study", account: "alipay", date: monthDate(6), time: "21:15", note: "电子书和课程" },
     { id: uid(), type: "income", amount: 600, category: "side-job", account: "alipay", date: monthDate(4), time: "16:40", note: "周末兼职" }
   ];
-  return { ...defaultState(), settings: { monthlyBudget: 5000 }, transactions };
+  return {
+    ...defaultState(),
+    settings: {
+      monthlyBudget: 5000,
+      openingBalance: 12000,
+      balanceConfigured: true,
+      balanceCalibratedAt: new Date().toISOString(),
+      balancePromptDismissed: true
+    },
+    transactions
+  };
 }
 
 function loadDemo() {
@@ -1343,6 +1411,17 @@ document.addEventListener("click", (event) => {
   }
   if (action === "navigate") {
     navigate(target.dataset.route);
+    return;
+  }
+  if (action === "open-balance") {
+    openBalanceModal();
+    return;
+  }
+  if (action === "dismiss-balance") {
+    state.settings.balancePromptDismissed = true;
+    saveState();
+    closeModal();
+    render();
     return;
   }
   if (action === "add-tx") {
@@ -1450,6 +1529,25 @@ document.addEventListener("submit", (event) => {
   if (!formId) return;
   event.preventDefault();
   const data = Object.fromEntries(new FormData(form).entries());
+  if (formId === "balance-form") {
+    const desiredBalance = clamp(numberValue(data.currentBalance), 0, 999999999);
+    const allTimeNet = totalsFor(state.transactions).balance;
+    state.settings.openingBalance = Math.round((desiredBalance - allTimeNet) * 100) / 100;
+    state.settings.balanceConfigured = true;
+    state.settings.balancePromptDismissed = true;
+    state.settings.balanceCalibratedAt = new Date().toISOString();
+    saveState();
+    closeModal();
+    render();
+    showToast(`当前总余额已设为 ${formatMoney(desiredBalance)}，以后会自动加减`);
+    if (location.hash.includes("add=1")) {
+      window.setTimeout(() => {
+        openTransactionModal({ type: "expense" });
+        history.replaceState(null, "", "#home");
+      }, 120);
+    }
+    return;
+  }
   if (formId === "transaction-form") {
     const existing = data.id ? state.transactions.find((item) => item.id === data.id) : null;
     const type = data.type === "income" ? "income" : "expense";
@@ -1471,7 +1569,9 @@ document.addEventListener("submit", (event) => {
     saveState();
     closeModal();
     render();
-    showToast(existing ? "账单已更新" : `${item.type === "income" ? "收入" : "支出"} ${formatMoney(item.amount)} 已记录`);
+    showToast(
+      `${existing ? "账单已更新" : `${item.type === "income" ? "收入" : "支出"} ${formatMoney(item.amount)} 已记录`}，当前总余额 ${formatMoney(currentTotalBalance())}`
+    );
     return;
   }
   if (formId === "budget-form") {
@@ -1503,10 +1603,14 @@ window.addEventListener("hashchange", () => {
   render();
   window.scrollTo({ top: 0, behavior: "smooth" });
   if (location.hash.includes("add=1")) {
-    window.setTimeout(() => {
-      openTransactionModal({ type: "expense" });
-      history.replaceState(null, "", "#home");
-    }, 80);
+    if (!state.settings.balanceConfigured && !state.settings.balancePromptDismissed) {
+      window.setTimeout(() => openBalanceModal({ firstRun: true }), 80);
+    } else {
+      window.setTimeout(() => {
+        openTransactionModal({ type: "expense" });
+        history.replaceState(null, "", "#home");
+      }, 80);
+    }
   }
 });
 
@@ -1543,7 +1647,9 @@ render();
 if (backupStatus.restored) {
   window.setTimeout(() => showToast("主存储异常，已从本机备份恢复账单"), 220);
 }
-if (location.hash.includes("add=1")) {
+if (!state.settings.balanceConfigured && !state.settings.balancePromptDismissed) {
+  window.setTimeout(() => openBalanceModal({ firstRun: true }), 100);
+} else if (location.hash.includes("add=1")) {
   window.setTimeout(() => {
     openTransactionModal({ type: "expense" });
     history.replaceState(null, "", "#home");
